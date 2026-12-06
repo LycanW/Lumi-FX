@@ -5,7 +5,7 @@ Shared shader core for [**Lumithos**](https://github.com/LycanW/Lumithos-shader)
 ## Ecosystem
 - [**Lumithos**](https://github.com/LycanW/Lumithos-shader) — real-time hybrid path-tracing shader pack.
 - [**Luminuet**](https://github.com/LycanW/Luminuet-shader) — high-frame-rate raster + Voxel Global Reflections (VGR) shader pack.
-- [**Lumi-FX**](https://github.com/LycanW/Lumi-FX) — shared atmosphere, volumetric clouds, water optics, LabPBR materials, FSR 3.1 TAAU, and camera pipeline.
+- [**Lumi-FX**](https://github.com/LycanW/Lumi-FX) — shared voxel scene capture, atmosphere, volumetric clouds, water optics, LabPBR materials, FSR 3.1 TAAU, and camera pipeline.
 
 ## Mounting & Host Contract
 Mount this repository as a Git submodule at `shaders/fx/` in a host shader pack:
@@ -16,10 +16,13 @@ git submodule add https://github.com/LycanW/Lumi-FX.git shaders/fx
 
 The host shader pack must provide:
 - `/lib/Config.glsl` — feature flags, buffer format directives, and tuning constants
-- `/lib/Resources.glsl` — standard Iris uniforms, samplers, G-Buffer packing, and coordinate helpers
+- `/lib/Resources.glsl` — standard Iris uniforms, samplers, G-Buffer packing, coordinate helpers, and voxel scene resources
+- `/lib/ShadowVertex.glsl` — host shadow vertex inputs for terrain capture
+- `/lib/SceneVoxelization.glsl` — includes the FX voxel writer after any host emitter declarations
 
-All internal includes inside `Lumi-FX` use `/fx/...` paths so Iris resolves them directly with zero copy step.
-Host packs may override any pass in `shaders/fx/program/passes/` by placing a same-named file in `shaders/program/passes/`.
+Hosts define `VOXEL_SCENE_ACTIVE` when terrain capture is needed and `VOXEL_EMITTER_LIST` when they also maintain the PT emitter list. Hosts still own buffer allocation and pass scheduling.
+
+Internal FX includes use `/fx/...` paths. The host's dimension-entry generator selects host passes over same-named FX passes when writing the Iris entry points.
 
 ## License
 Licensed under the [GNU General Public License v3.0](LICENSE).
