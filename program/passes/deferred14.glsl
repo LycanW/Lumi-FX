@@ -7,6 +7,7 @@ layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
+#define SCREEN_CLOUD_TILES_WRITE
 #include "/fx/lib/ScreenCloud.glsl"
 layout(rgba16f) uniform writeonly image2D scratchImg;
 shared uvec2 requests[64];
@@ -90,6 +91,26 @@ void main() {
                 if (valid) valid = cloudHistoryOffset(page, local, chart, ray, last, offset);
                 request = uvec2(page, valid ? 1u : 2u);
             } else route = cloudNoSample;
+        } else if (isEyeInWater == 0) {
+            // Demand-page reflected sky directions for smooth opaque mirrors so mirror sky
+            // reflections sample the 1536x512 angular cloud cache instead of the 128x64 dome.
+            float roughness, f0Raw;
+            bool isHand;
+            readGBufferSpecMask(px, roughness, f0Raw, isHand);
+            if (!isHand && roughness < 0.25 && hasSpecularTrace(roughness, f0Raw, false)) {
+                vec3 geoNormal, shadeNormal;
+                readGBufferNormals(px, geoNormal, shadeNormal);
+                vec3 viewDir = -ray;
+                shadeNormal = fixGrazingShadeNormal(shadeNormal, geoNormal, viewDir);
+                vec3 reflDir = clampReflectionAboveGeo(reflect(ray, shadeNormal), geoNormal, viewDir);
+                if (reflDir.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
+                    vec2 local, chart = cloudChartPoint(reflDir);
+                    uint page = cloudPage(chart, local);
+                    int last = int(cloudTiles.words[cloudCaptureSlot(page)]) - 1;
+                    bool valid = last >= nubisFrames[frameCounter % cloudFrames].viewport.w && last < frameCounter && frameCounter - last <= cloudUpdatePeriod;
+                    request = uvec2(page, valid ? 1u : 2u);
+                }
+            }
         }
         imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(route), offset, 0.0));
     }

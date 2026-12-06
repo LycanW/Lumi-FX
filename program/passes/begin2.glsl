@@ -9,10 +9,17 @@ const ivec3 workGroups = ivec3(32, 32, 1); // 1 workgroup per (32 x 32) texel
 
 shared vec3 sL2nd[64];
 shared vec3 sFms[64];
+shared int sSkipTexel;
 
 void main() {
     ivec2 px = ivec2(gl_WorkGroupID.xy);
     uint tid = gl_LocalInvocationID.x;
+    float rainTag = rainStrength + 1.0;
+    if (tid == 0u) {
+        sSkipTexel = (frameCounter > 1 && abs(imageLoad(atmoMultiImg, px).a - rainTag) < 1.5e-3) ? 1 : 0;
+    }
+    barrier();
+    if (sSkipTexel != 0) return;
 
     vec2 uv = (vec2(px) + 0.5) / vec2(ATMO_MULTI_RES);
     float sunMu = clamp(uv.x * 2.0 - 1.0, -1.0, 1.0);
@@ -94,6 +101,6 @@ void main() {
     if (tid == 0u) {
         // Infinite geometric series sum: Psi_ms = L_2nd / (1 - f_ms).
         vec3 psiMs = sL2nd[0] / max(vec3(1.0) - sFms[0], vec3(0.05));
-        imageStore(atmoMultiImg, px, vec4(max(psiMs, vec3(0.0)), 1.0));
+        imageStore(atmoMultiImg, px, vec4(max(psiMs, vec3(0.0)), rainTag));
     }
 }

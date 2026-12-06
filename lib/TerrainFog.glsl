@@ -29,18 +29,17 @@ float sampleValleyMedium(vec3 relPos, out float groundRelY, out float groundWeig
 }
 
 // 2x2 bilinear shadow visibility with stained-glass tinting and smooth shadow-edge fade.
-vec3 fogShadowVisibility(vec3 relPos, vec3 lightDir) {
-    vec3 sp = (shadowProjection * (shadowModelView * vec4(relPos, 1.0))).xyz;
-    sp = vec3(distortShadowXY(sp.xy), sp.z * 0.5) * 0.5 + 0.5;
-    float coverage = 1.0 - smoothstep(0.45, 0.5, maxOf(abs(sp - 0.5)));
-    coverage *= 1.0 - smoothstep(0.85 * shadowDistance, shadowDistance, length(relPos));
+vec3 fogShadowVisibility(vec3 relPos, vec3 rawShadowClip, float distFromCam, vec3 lightDir, float bias, float invShadowRes) {
     vec3 vis = vec3(1.0);
-    if (coverage > 0.0) {
-        float bias = max(0.015 * shadowScreenZPerBlock(), 2e-5);
-        float ref = sp.z - bias;
-        vec2 p = sp.xy * float(shadowMapResolution) - 0.5;
-        vec2 f = fract(p);
-        vec2 gatherUV = (floor(p) + 1.0) / float(shadowMapResolution);
+    if (distFromCam < shadowDistance) {
+        vec3 sp = vec3(distortShadowXY(rawShadowClip.xy), rawShadowClip.z * 0.5) * 0.5 + 0.5;
+        float coverage = 1.0 - smoothstep(0.45, 0.5, maxOf(abs(sp - 0.5)));
+        coverage *= 1.0 - smoothstep(0.85 * shadowDistance, shadowDistance, distFromCam);
+        if (coverage > 0.0) {
+            float ref = sp.z - bias;
+            vec2 p = sp.xy * float(shadowMapResolution) - 0.5;
+            vec2 f = fract(p);
+            vec2 gatherUV = (floor(p) + 1.0) * invShadowRes;
         vec4 opaque4 = textureGather(shadowtex1, gatherUV, 0);
         vec4 lit4 = step(vec4(ref), opaque4);
         float opaqueVis = mix(mix(lit4.w, lit4.z, f.x), mix(lit4.x, lit4.y, f.x), f.y);
@@ -58,7 +57,8 @@ vec3 fogShadowVisibility(vec3 relPos, vec3 lightDir) {
                 }
             }
         }
-        vis = mix(vec3(1.0), shadowCol, coverage);
+            vis = mix(vec3(1.0), shadowCol, coverage);
+        }
     }
     #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
         vis *= evalCloudShadow(relPos, lightDir);
@@ -105,15 +105,20 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
     float directPhase = atmoHGPhase(VdotL, 0.62) * 0.78 + 0.22 * (0.25 * INV_PI);
 
     #ifdef TAA_ENABLED
-        const int steps = 12;
+        const int steps = 10;
         float noise = sampleBlueNoiseRG(px, frameCounter).x;
     #else
-        const int steps = 16;
+        const int steps = 14;
         float noise = (float(bayer256(px)) + 0.5) * (1.0 / 256.0);
     #endif
     const float invSteps = 1.0 / float(steps);
 
     vec3 eyePos = gbufferModelViewInverse[3].xyz;
+    vec3 shadowOrigin = (shadowProjection * (shadowModelView * vec4(eyePos, 1.0))).xyz;
+    vec3 shadowRayDir = mat3(shadowProjection) * (mat3(shadowModelView) * rayDir);
+    float shadowBias = max(0.015 * shadowScreenZPerBlock(), 2e-5);
+    float invShadowRes = 1.0 / float(shadowMapResolution);
+    float maxFogDist = maxVolumetricFogDistance();
     float defaultBaseRelY = ATMO_SEA_LEVEL_Y - cameraPosition.y;
     float sunHeightCos = max(lightDir.y, 0.16);
 
@@ -135,7 +140,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
         float baseRelY = mix(defaultBaseRelY, groundRelY, groundWeight);
         float heightAboveBase = max(relPos.y - baseRelY, 0.0);
         float hazeSigma = hazeBase * exp(-heightAboveBase / hazeScaleHeight)
-                        * (1.0 - smoothstep(endDist * 0.85, maxVolumetricFogDistance(), t));
+                        * (1.0 - smoothstep(endDist * 0.85, maxFogDist, t));
 
         float sigma = valleySigma + hazeSigma;
         if (sigma <= 1e-6) continue;
@@ -148,7 +153,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
             // Closed-form optical depth along the upward sun ray through the exponential haze + valley layer.
             float sunOpticalDepth = (hazeSigma * hazeScaleHeight) / sunHeightCos + valleySigma * 8.0;
             float sunSelfTrans = exp(-sunOpticalDepth);
-            vec3 vis = fogShadowVisibility(relPos, lightDir);
+            vec3 vis = fogShadowVisibility(relPos, shadowOrigin + shadowRayDir * t, t, lightDir, shadowBias, invShadowRes);
             directIntegral += vis * (scatterWeight * sunSelfTrans);
         }
 

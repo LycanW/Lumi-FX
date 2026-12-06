@@ -7,7 +7,11 @@ const int cloudStoredSide = cloudPageSide + 2 * cloudBorder;
 const ivec2 cloudPageGrid = cloudChartSize / cloudPageSide;
 const int cloudPageCount = cloudPageGrid.x * cloudPageGrid.y;
 
+#ifdef SCREEN_CLOUD_TILES_WRITE
 layout(std430, binding = 6) buffer ScreenCloudTiles {
+#else
+layout(std430, binding = 6) readonly buffer ScreenCloudTiles {
+#endif
     uvec4 command;
     uint words[]; // Request flags, capture frames, update list, then packed radiance/T and distance.
 } cloudTiles;

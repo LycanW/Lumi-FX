@@ -55,7 +55,7 @@ vec2 rasterFaceLightmap(GBufferMat mat, vec3 worldPos, vec3 viewPos, ivec2 res, 
 // depth horizon. An empty slice removes neither light nor directional moment.
 float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterNdc, out vec3 bentNormal) {
     const float radius = 3.0; // blocks
-    const int slices = 3;
+    const int slices = 2;
     const int steps = 4;
     vec3 normal = mat3(gbufferModelView) * geoNormal;
     vec3 viewer = normalize(-viewPos);
@@ -98,7 +98,7 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
                 vec3 delta = samplePos - viewPos;
                 float distanceToTap = length(delta);
                 if (distanceToTap >= radius || dot(delta, normal) <= 0.02) continue;
-                if ((texelFetch(colortex1, q, 0).g & (1u << 24u)) != 0u) continue;
+                if (-samplePos.z < 2.5 && (texelFetch(colortex1, q, 0).g & (1u << 24u)) != 0u) continue;
                 float falloff = 1.0 - smoothstep(0.25 * radius, radius, distanceToTap);
                 float sampleCos = clamp(dot(viewer, delta) / distanceToTap, -1.0, 1.0);
                 horizonCos = max(horizonCos, mix(openCos, sampleCos, falloff));
@@ -120,6 +120,15 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
     visibleMoment += normal * max(0.05 - dot(visibleMoment, normal), 0.0);
     bentNormal = normalize(mat3(gbufferModelViewInverse) * visibleMoment);
     return saturate(1.0 - blocked * invSides);
+}
+
+// Jimenez et al. 2016 multi-bounce ambient occlusion energy compensation:
+// restores bounced colored light inside corners and foliage instead of crushing to black.
+vec3 gtaoMultiBounce(float visibility, vec3 albedo) {
+    vec3 a =  2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c =  2.7552 * albedo + 0.6903;
+    return max(vec3(visibility), ((visibility * a + b) * visibility + c) * visibility);
 }
 
 vec3 rasterSkyLighting(vec3 normal, float skyLight) {

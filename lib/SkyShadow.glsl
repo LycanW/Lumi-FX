@@ -180,23 +180,43 @@ vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float o
     float searchRadiusUV = clamp((0.55 / max(texelWorld, 1e-4)) * invRes, 1.8 * invRes, 10.0 * invRes);
     float blockerSum = 0.0;
     int blockerCount = 0;
+    int opaqueBlockers = 0;
     for (int i = 0; i < 8; ++i) {
         float r = sqrt((float(i) + 0.5) * (1.0 / 8.0)) * searchRadiusUV;
         float a = float(i) * GOLDEN_ANGLE + angle;
         vec2 uvOff = vec2(cos(a), sin(a)) * r;
         float tapZRef = zRef + clamp(dot(uvOff, depthGrad), -maxPlaneDelta, maxPlaneDelta);
-        float d = textureLod(shadowtex0, sp.xy + uvOff, 0.0).r;
+        vec2 tapUV = sp.xy + uvOff;
+        float d = textureLod(shadowtex0, tapUV, 0.0).r;
         if (d < tapZRef) {
             blockerSum += max(tapZRef - d, 0.0);
             ++blockerCount;
+            if (textureLod(shadowtex1, tapUV, 0.0).r < tapZRef) ++opaqueBlockers;
         }
     }
 
-    // Also inspect the center 2x2 gather quad so tight contact shadow edges never early-out!
+    // Inspect the center 2x2 gather quad so tight contact shadow edges never early-out!
     vec2 centerGatherUV = (floor(sp.xy * float(shadowMapResolution) - 0.5) + 1.0) * invRes;
     vec4 centerD4 = textureGather(shadowtex0, centerGatherUV, 0);
     if (blockerCount == 0 && all(greaterThanEqual(centerD4, vec4(zRef)))) {
         return vec3(1.0);
+    }
+
+    float avgBlockerDistZ = (blockerCount > 0) ? (blockerSum / float(blockerCount)) : 0.0;
+    float blockerDistBlocks = avgBlockerDistZ / max(zPerBlock, 1e-6);
+
+    // Physical sun angular size (~1.5 deg radius) -> crisp at contact, soft far from occluder.
+    float penumbraWorld = clamp(blockerDistBlocks * 0.028, 0.025, 0.85);
+    float pcfRadiusUV = clamp((penumbraWorld / max(texelWorld, 1e-4)) * invRes, 0.85 * invRes, 12.0 * invRes);
+    float pcfBias = max((0.014 + 0.020 * penumbraWorld) * zPerBlock, 2.0e-5);
+
+    // Full opaque shadow interior early-out: skips all PCF gathers deep inside shadows.
+    if (opaqueBlockers == 8 && pcfRadiusUV <= searchRadiusUV * 0.95) {
+        vec4 centerOp4 = textureGather(shadowtex1, centerGatherUV, 0);
+        float centerMargin = (abs(depthGrad.x) + abs(depthGrad.y)) * invRes;
+        if (all(lessThan(centerOp4, vec4(sp.z - pcfBias - centerMargin)))) {
+            return vec3(0.0);
+        }
     }
 
     // 1 L1-cached center tap detects water entry depth along lightDir for exact underwater caustics.
@@ -208,24 +228,21 @@ vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float o
         }
     }
 
-    float avgBlockerDistZ = (blockerCount > 0) ? (blockerSum / float(blockerCount)) : 0.0;
-    float blockerDistBlocks = avgBlockerDistZ / max(zPerBlock, 1e-6);
-
-    // Physical sun angular size (~1.5 deg radius) -> crisp at contact, soft far from occluder.
-    float penumbraWorld = clamp(blockerDistBlocks * 0.028, 0.025, 0.85);
-    float pcfRadiusUV = clamp((penumbraWorld / max(texelWorld, 1e-4)) * invRes, 0.85 * invRes, 12.0 * invRes);
-    float pcfBias = max((0.014 + 0.020 * penumbraWorld) * zPerBlock, 2.0e-5);
-
-    // 2) Variable-penumbra colored 2x2-bilinear PCF (16-tap Vogel disk -> 64 sub-texel compares/frame!).
+    // 2) Variable-penumbra colored 2x2-bilinear PCF (32 sub-texel compares/frame with TAA, 48 without).
+    #ifdef TAA_ENABLED
+        const int PCF_TAPS = 8;
+    #else
+        const int PCF_TAPS = 12;
+    #endif
     vec3 sum = vec3(0.0);
-    for (int i = 0; i < 16; ++i) {
-        float r = sqrt((float(i) + 0.5) * (1.0 / 16.0)) * pcfRadiusUV;
+    for (int i = 0; i < PCF_TAPS; ++i) {
+        float r = sqrt((float(i) + 0.5) * (1.0 / float(PCF_TAPS))) * pcfRadiusUV;
         float a = float(i) * GOLDEN_ANGLE + angle + 0.7;
         vec2 uvOff = vec2(cos(a), sin(a)) * r;
         float tapZRef = sp.z - pcfBias + clamp(dot(uvOff, depthGrad), -maxPlaneDelta, maxPlaneDelta);
         sum += evalShadowTapBilinear(sp.xy + uvOff, tapZRef, depthGrad, invRes, zPerBlock);
     }
-    return sum * (1.0 / 16.0);
+    return sum * (1.0 / float(PCF_TAPS));
 }
 
 vec3 sampleShadowPCSS(vec3 worldPos, vec3 normal, float blueNoise01, out float outShadowCoverage) {

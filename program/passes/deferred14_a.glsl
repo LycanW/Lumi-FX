@@ -1,3 +1,4 @@
+#define SCREEN_CLOUD_TILES_WRITE
 #include "/fx/lib/Clouds.glsl"
 #include "/fx/lib/ScreenCloudTiles.glsl"
 layout(local_size_x = 64) in;

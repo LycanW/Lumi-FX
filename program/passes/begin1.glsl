@@ -11,13 +11,16 @@ void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(px, ATMO_TRANS_RES))) return;
 
+    float rainTag = rainStrength + 1.0;
+    if (frameCounter > 1 && abs(imageLoad(atmoTransImg, px).a - rainTag) < 1.5e-3) return;
+
     vec2 uv = (vec2(px) + 0.5) / vec2(ATMO_TRANS_RES);
     float r, mu;
     atmoTransUVToParams(uv, r, mu);
 
     float distTop = atmoRaySphereDist(r, mu, ATMO_TOP_R);
     if (distTop <= 0.0) {
-        imageStore(atmoTransImg, px, vec4(1.0));
+        imageStore(atmoTransImg, px, vec4(1.0, 1.0, 1.0, rainTag));
         return;
     }
 
@@ -34,5 +37,5 @@ void main() {
     }
 
     vec3 trans = exp(-opticalDepth);
-    imageStore(atmoTransImg, px, vec4(trans, 1.0));
+    imageStore(atmoTransImg, px, vec4(trans, rainTag));
 }
