@@ -1,6 +1,7 @@
 #ifndef LIB_NUBIS_DOMAIN_GLSL
 #define LIB_NUBIS_DOMAIN_GLSL
 
+#include "/fx/lib/FrameControl.glsl"
 #include "/fx/lib/NubisLowPreset.glsl"
 
 const mat2 nubisQuarterTurn = mat2(0.0, 1.0, -1.0, 0.0);
@@ -23,33 +24,14 @@ const mat2 nubisBasis[14] = mat2[](
     mat2(1.0) / nubisDetailScale, nubisQuarterTurn / (nubisDetailScale * (70.0 / 155.0))
 );
 
-struct NubisGridOrigin {
-    ivec2 cell;
-    vec2 fraction;
-};
-const int cloudUpdatePeriod = 64;
-const int cloudFrames = cloudUpdatePeriod + 1;
-
-struct NubisViewFrame {
-    vec2 skyAngles; // Rendered sun and shadow-caster angles, in turns.
-    int clockTransition;
-    ivec4 cameraDay;
-    vec4 fractionTime;
-    ivec4 viewport; // Render width, height, frame index and last camera/clock cut.
-};
-
-#ifdef NUBIS_WRITE_DOMAIN
-layout(std430, binding = 9) buffer NubisDomain {
-#else
-layout(std430, binding = 9) readonly buffer NubisDomain {
-#endif
-    uvec4 nubisDomeDispatch;
-    NubisGridOrigin nubisOrigin[nubisBasis.length()];
-    ivec2 nubisWeatherCenter, nubisWeatherShift;
-    vec2 nubisWeatherFraction;
-    int nubisWeatherValid, nubisDomeRefresh;
-    NubisViewFrame nubisFrames[cloudFrames];
-};
+#define nubisDomeDispatch    lumiFrame.nubisDomeDispatch
+#define nubisOrigin          lumiFrame.nubisOrigin
+#define nubisWeatherCenter   lumiFrame.nubisWeatherCenter
+#define nubisWeatherShift    lumiFrame.nubisWeatherShift
+#define nubisWeatherFraction lumiFrame.nubisWeatherFraction
+#define nubisWeatherValid    lumiFrame.nubisWeatherValid
+#define nubisDomeRefresh     lumiFrame.nubisDomeRefresh
+#define nubisFrames          lumiFrame.nubisFrames
 const ivec2 nubisDomeInterleave = ivec2(4, 2);
 const int nubisWeatherSide = 1024;
 const int nubisCellsPerRegion = 64;

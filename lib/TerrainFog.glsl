@@ -67,8 +67,8 @@ vec3 fogShadowVisibility(vec3 relPos, vec3 rawShadowClip, float distFromCam, vec
 }
 
 float maxVolumetricFogDistance() {
-    #ifdef DISTANT_HORIZONS
-        return clamp(dhFarPlane, 256.0, 768.0);
+    #ifdef LOD_MOD_ACTIVE
+        return clamp(lodFarPlane(), 256.0, 768.0);
     #else
         return clamp(far * 1.25, 192.0, 384.0);
     #endif

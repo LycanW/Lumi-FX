@@ -1,14 +1,9 @@
 #ifndef LIB_TERRAIN_GRID_GLSL
 #define LIB_TERRAIN_GRID_GLSL
-#include "/lib/Resources.glsl"
+#include "/fx/lib/FrameControl.glsl"
 
 #if defined(TERRAIN_FOG) || defined(DISTANT_HORIZONS) || (defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD))
-// Keep the large tables out of the GL linker's fixed-size block layout. A
-// record is either four independently addressable words or one entire fog layer.
-layout(std430, binding = 12) buffer TerrainGrid {
-    ivec4 records[];
-} terrainGrid;
-#define TERRAIN_WORD(i) terrainGrid.records[uint(i) >> 2u][uint(i) & 3u]
+#define TERRAIN_WORD(i) lumiFrame.terrainRecords[uint(i) >> 2u][uint(i) & 3u]
 #endif
 
 #ifdef DISTANT_HORIZONS
@@ -34,16 +29,16 @@ const int fogHeightWord = 0;
 const int fogLayerRecord = (fogHeightWord + fogCellCount) / 4;
 const int fogBoundsRecord = fogLayerRecord + fogCellCount;
 #define FOG_HEIGHT(i) TERRAIN_WORD(fogHeightWord + int(i))
-#define FOG_BOTTOM terrainGrid.records[fogBoundsRecord].x
-#define FOG_TOP    terrainGrid.records[fogBoundsRecord].y
+#define FOG_BOTTOM lumiFrame.terrainRecords[fogBoundsRecord].x
+#define FOG_TOP    lumiFrame.terrainRecords[fogBoundsRecord].y
 
 // Layer components: camera-relative ground height, thickness, extinction and valid weight.
 vec4 readFogLayer(int cell) {
-    return intBitsToFloat(terrainGrid.records[fogLayerRecord + cell]);
+    return intBitsToFloat(lumiFrame.terrainRecords[fogLayerRecord + cell]);
 }
 
 void writeFogLayer(int cell, vec4 layer) {
-    terrainGrid.records[fogLayerRecord + cell] = floatBitsToInt(layer);
+    lumiFrame.terrainRecords[fogLayerRecord + cell] = floatBitsToInt(layer);
 }
 
 vec2 fogGridPosition(vec2 relativeXZ) {

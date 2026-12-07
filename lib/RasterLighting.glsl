@@ -87,7 +87,7 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
                 ivec2 q = px + ivec2(round(float(side) * screenAxis * offset));
                 if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, res))) break;
                 vec3 samplePos;
-                #ifdef DISTANT_HORIZONS
+                #ifdef LOD_MOD_ACTIVE
                     if (!opaqueSceneView(q, samplePos)) continue;
                 #else
                     float depth = texelFetch(depthtex1, q, 0).r;

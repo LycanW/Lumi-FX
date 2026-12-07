@@ -3,6 +3,7 @@
 
 #include "/lib/Resources.glsl"
 #include "/fx/lib/DimensionEnvironment.glsl"
+#include "/fx/lib/DistantDepth.glsl"
 
 // ============================================================================
 // Physically-Based Spherical Atmosphere (Hillaire 2020):
@@ -581,10 +582,10 @@ void evalAerialPerspective(vec3 worldPos, vec3 rayDir, float skyLight,
 
     vec3 physInscatter = max(inScatter * integ, vec3(0.0));
 
-    // Smooth scalar horizon dissolve near the end of the loaded render distance (vanilla or DH)
+    // Smooth scalar horizon dissolve near the end of the loaded render distance (vanilla, DH, or Voxy)
     // so distant chunk borders disappear seamlessly into the live sky without color shift.
-    #ifdef DISTANT_HORIZONS
-        float maxViewDist = max(dhFarPlane, far);
+    #ifdef LOD_MOD_ACTIVE
+        float maxViewDist = max(lodFarPlane(), 64.0);
     #else
         float maxViewDist = max(far, 64.0);
     #endif

@@ -45,10 +45,10 @@ void main() {
     float coverage = saturate(tex.a);
     if (coverage <= 1.0 / 255.0) discard;
 
-    #if defined(DISTANT_HORIZONS) && !defined(TRANSLUCENT_HAND)
+    #if defined(LOD_MOD_ACTIVE) && !defined(TRANSLUCENT_HAND)
         ivec2 px = ivec2(gl_FragCoord.xy);
         vec3 lodView;
-        if (texelFetch(depthtex1, px, 0).r >= 0.999999 && distantViewAt(dhDepthTex1, px, lodView)
+        if (texelFetch(depthtex1, px, 0).r >= 0.999999 && distantViewAt(LOD_DEPTH_OPAQUE, px, lodView)
             && linearizeDepth(gl_FragCoord.z) > -lodView.z) discard;
     #endif
     vec3 albedo = srgbToLinear(saturate(tex.rgb));
