@@ -82,7 +82,7 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
             float openCos = -normalTangent / length(vec2(normalView, normalTangent));
             float horizonCos = openCos;
             for (int stepIndex = 0; stepIndex < steps; ++stepIndex) {
-                float u = (float(stepIndex) + 0.5 + 0.5 * noise.y) / float(steps);
+                float u = (float(stepIndex) + noise.y) / float(steps);
                 float offset = max(1.0, u * u * radiusPx);
                 ivec2 q = px + ivec2(round(float(side) * screenAxis * offset));
                 if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, res))) break;
