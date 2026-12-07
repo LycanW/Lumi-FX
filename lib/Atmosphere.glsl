@@ -246,19 +246,13 @@ float atmoValueNoise3D(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
-    float n000 = atmoHash31(i + vec3(0, 0, 0));
-    float n100 = atmoHash31(i + vec3(1, 0, 0));
-    float n010 = atmoHash31(i + vec3(0, 1, 0));
-    float n110 = atmoHash31(i + vec3(1, 1, 0));
-    float n001 = atmoHash31(i + vec3(0, 0, 1));
-    float n101 = atmoHash31(i + vec3(1, 0, 1));
-    float n011 = atmoHash31(i + vec3(0, 1, 1));
-    float n111 = atmoHash31(i + vec3(1, 1, 1));
-    float nx00 = mix(n000, n100, u.x);
-    float nx10 = mix(n010, n110, u.x);
-    float nx01 = mix(n001, n101, u.x);
-    float nx11 = mix(n011, n111, u.x);
-    return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+    float sum = 0.0;
+    for (int k = min(frameCounter, 0); k < 8; ++k) {
+        vec3 d = vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));
+        vec3 w = mix(1.0 - u, u, d);
+        sum += (w.x * w.y * w.z) * atmoHash31(i + d);
+    }
+    return sum;
 }
 
 #ifdef LUMITHOS_OVERWORLD
@@ -330,9 +324,13 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
         float disk = exp2(-21.0 * abs(latitude));
         float edge = 1.0 - smoothstep(0.30, 0.45, abs(latitude));
         vec3 field = sDir * 11.0;
-        float broad = atmoValueNoise3D(field);
-        float clouds = 0.55 * broad + 0.30 * atmoValueNoise3D(field*2.9 + broad)
-                     + 0.15 * atmoValueNoise3D(field*9.1);
+        float broad = 0.0, clouds = 0.0;
+        for (int c = min(frameCounter, 0); c < 3; ++c) {
+            vec3 cp = c == 0 ? field : (c == 1 ? field * 2.9 + broad : field * 9.1);
+            float n = atmoValueNoise3D(cp);
+            if (c == 0) broad = n;
+            clouds += (c == 0 ? 0.55 : (c == 1 ? 0.30 : 0.15)) * n;
+        }
         // Dust occupies patches on the near side of the disk. Break it up
         // along longitude rather than carving a continuous central groove.
         float dustLat = latitude - 0.055*longitudeSide + 0.10*(broad - 0.5);
@@ -353,8 +351,9 @@ vec3 evalStarfield(vec3 dir, vec3 sunDir) {
         float angle = max(2.0 / (abs(gbufferProjection[0][0]) * screenSize().x),
                           2.0 / (abs(gbufferProjection[1][1]) * screenSize().y));
         float footprint = 0.5 * angle / (chart.z * chart.z);
-        stars += galacticStars(uv, face, 220.0, population, footprint);
-        stars += 0.48 * galacticStars(uv, face, 443.0, population, footprint);
+        for (int g = min(frameCounter, 0); g < 2; ++g) {
+            stars += (g == 0 ? 1.0 : 0.48) * galacticStars(uv, face, g == 0 ? 220.0 : 443.0, population, footprint);
+        }
     }
 
     return stars * (nightMask * starScale);
@@ -502,6 +501,47 @@ vec3 evalVisibleSky(vec3 dir, float angularFootprint) {
         return evalSkyAtmosphere(dir, true);
     #else
         return evalDimensionSky(dir, angularFootprint, true);
+    #endif
+}
+
+// Transmittance-only counterpart of evalAerialPerspective for callers that attenuate
+// additive specular contributions without needing atmospheric in-scattering.
+vec3 evalAerialTransmittance(vec3 worldPos, vec3 rayDir, float skyLight) {
+    #ifndef AERIAL_PERSPECTIVE
+        return vec3(1.0);
+    #elif !defined(LUMITHOS_OVERWORLD)
+        vec3 trans, inscatter;
+        evalDimensionFog(worldPos, rayDir, trans, inscatter);
+        return trans;
+    #else
+    float dist = length(worldPos);
+    if (dist <= 2.0) return vec3(1.0);
+    float eyeSky = saturate(float(eyeBrightnessSmooth.y) / 240.0);
+    float skyMask = smoothstep(0.02, 0.35, max(skyLight, eyeSky * smoothstep(24.0, 96.0, dist)));
+    if (skyMask <= 1e-4) return vec3(1.0);
+    float camR = atmoCameraRadius();
+    float surfR = atmoRadiusAtWorldHeight(cameraPosition.y + worldPos.y);
+    float midAltKm = max(0.5 * (camR + surfR) - ATMO_BOTTOM_R, 0.0);
+    float nearRamp = smoothstep(4.0, 40.0, dist);
+    float opticalKm = dist * (0.0055 * float(FOG_DENSITY)) * nearRamp * skyMask;
+    vec3 sR, sM, ext;
+    atmoSampleMedium(midAltKm, rainStrength, sR, sM, ext);
+    vec3 trans = exp(-ext * opticalKm);
+    #ifdef LOD_MOD_ACTIVE
+        float maxViewDist = max(lodFarPlane(), 64.0);
+    #else
+        float maxViewDist = max(far, 64.0);
+    #endif
+    float dissolveT = smoothstep(maxViewDist * 0.58, maxViewDist * 0.96, dist) * skyMask;
+    float dissolve = dissolveT * dissolveT * (0.5 + 0.5 * dissolveT);
+    if (rainStrength > 1e-3 || dissolve > 1e-4) {
+        if (rainStrength > 1e-3) {
+            float rainBlend = (1.0 - exp(-opticalKm * (0.20 * rainStrength))) * 0.72;
+            trans *= (1.0 - rainBlend);
+        }
+        trans *= (1.0 - dissolve);
+    }
+    return saturate(trans);
     #endif
 }
 

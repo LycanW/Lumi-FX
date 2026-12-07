@@ -29,7 +29,7 @@ float endSkyNoise(vec3 p) {
 
 float endSkyCloud(vec3 p) {
     float sum = 0., amplitude = .52;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = min(frameCounter, 0); i < 5; ++i) {
         sum += amplitude * endSkyNoise(p);
         p = 2.07*p.yzx + vec3(7.3, 19.1, 3.7);
         amplitude *= .5;
@@ -57,9 +57,16 @@ vec3 endSkyStars(vec2 p, float population, float size, float pixel) {
 }
 
 vec3 endStarPopulation(vec2 sky, float pixel, float spine, float knots) {
-    vec3 stars = endSkyStars(sky*219., .052 + .45*spine, .088, pixel*219.);
-    stars += endSkyStars(sky*497. + 36., .62*spine*knots, .105, pixel*497.) * .61;
-    return stars + endSkyStars(sky*77.7, .16, .075, pixel*77.7);
+    vec3 stars = vec3(0.);
+    for (int i = min(frameCounter, 0); i < 3; ++i) {
+        float freq = i == 0 ? 219. : (i == 1 ? 497. : 77.7);
+        vec2 shift = i == 1 ? vec2(36.) : vec2(0.);
+        float pop  = i == 0 ? (.052 + .45*spine) : (i == 1 ? (.62*spine*knots) : .16);
+        float sz   = i == 0 ? .088 : (i == 1 ? .105 : .075);
+        float w    = i == 1 ? .61 : 1.;
+        stars += endSkyStars(sky*freq + shift, pop, sz, pixel*freq) * w;
+    }
+    return stars;
 }
 
 const vec3 endBandNormal = normalize(vec3(.64, -.78, 1.));
@@ -128,13 +135,13 @@ vec3 evalEndEnvironment(vec3 direction, float angularFootprint, bool detailed) {
     // Charts place individual point stars only; no nebula is projected or blended.
     float blend = smoothstep(.35, .65, ray.y);
     vec3 stars = vec3(0.);
-    if (blend < 1.) {
-        float scale = 1. / (1. - ray.y);
-        stars += (1. - blend) * endStarPopulation(ray.xz*scale, angularFootprint*scale, spine, knots);
-    }
-    if (blend > 0.) {
-        float scale = 1. / (1. + ray.y);
-        stars += blend * endStarPopulation(ray.zx*scale + 23., angularFootprint*scale, spine, knots);
+    for (int c = min(frameCounter, 0); c < 2; ++c) {
+        float cw = c == 0 ? (1. - blend) : blend;
+        if (cw > 0.) {
+            float scale = 1. / (c == 0 ? (1. - ray.y) : (1. + ray.y));
+            vec2 chart = c == 0 ? (ray.xz * scale) : (ray.zx * scale + 23.);
+            stars += cw * endStarPopulation(chart, angularFootprint * scale, spine, knots);
+        }
     }
     return space + .42 * stars * dust * float(STAR_INTENSITY);
 }

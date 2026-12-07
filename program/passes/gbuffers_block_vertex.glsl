@@ -1,2 +1,2 @@
 #define VSH
-#include "/fx/program/GBufferOpaque.glsl"
+#include "/fx/program/GBufferOpaqueVertex.glsl"

@@ -1,36 +1,5 @@
-#include "/lib/Resources.glsl"
-
-#ifdef VSH
-out vec2 vTexCoord;
-out vec2 vLightmap;
-out vec4 vColor;
 #ifdef TRANSLUCENT_HAND
-out vec3 vGeoNormal;
-#endif
-
-void main() {
-    vec4 clipPos = ftransform();
-    #ifdef TRANSLUCENT_HAND
-        clipPos = applyRenderScaleClip(clipPos, false);
-        vGeoNormal = normalize(mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal));
-    #else
-        clipPos = applyRenderScaleClip(clipPos, true);
-    #endif
-    gl_Position = clipPos;
-    vTexCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
-    vLightmap = gl_MultiTexCoord1.xy * (1.0 / 256.0);
-    vColor = gl_Color;
-}
-#endif
-
-#ifdef FSH
-#include "/fx/lib/DistantDepth.glsl"
-#ifdef TRANSLUCENT_HAND
-#include "/fx/lib/Atmosphere.glsl"
-#include "/fx/lib/RasterLighting.glsl"
 uniform ivec2 eyeBrightness;
-#else
-#include "/fx/lib/WaterVolume.glsl"
 #endif
 uniform sampler2D gtexture;
 uniform sampler2D lightmap;
@@ -95,4 +64,3 @@ void main() {
         transmitOut = vec4(vec3(1.0 - coverage), 1.0);
     #endif
 }
-#endif

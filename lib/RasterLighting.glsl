@@ -35,7 +35,7 @@ vec2 rasterFaceLightmap(GBufferMat mat, vec3 worldPos, vec3 viewPos, ivec2 res, 
     vec2 fraction = fract(vec2(dot(blockPos, tangent), dot(blockPos, bitangent)) - 0.5);
     vec3 viewNormal = mat3(gbufferModelView) * mat.geoNormal;
     vec2 result = local;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = min(frameCounter, 0); i < 4; ++i) {
         vec2 offset = vec2(i & 1, i >> 1) - fraction;
         vec3 target = viewPos + mat3(gbufferModelView) * (tangent * offset.x + bitangent * offset.y);
         vec4 clip = gbufferProjection * vec4(target, 1.0);
@@ -79,17 +79,17 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
 
     float blocked = 0.0;
     vec3 blockedMoment = vec3(0.0);
-    for (int slice = 0; slice < slices; ++slice) {
+    for (int slice = min(frameCounter, 0); slice < slices; ++slice) {
         float angle = (float(slice) + noise.x) * (PI / float(slices));
         vec2 screenAxis = vec2(cos(angle), sin(angle));
         vec3 axis = vec3(screenAxis, 0.0);
         axis = normalize(axis - viewer * dot(viewer, axis));
-        for (int side = -1; side <= 1; side += 2) {
+        for (int side = -1 + min(frameCounter, 0); side <= 1; side += 2) {
             vec3 tangent = float(side) * axis;
             float normalTangent = dot(normal, tangent);
             float openCos = -normalTangent / length(vec2(normalView, normalTangent));
             float horizonCos = openCos;
-            for (int stepIndex = 0; stepIndex < steps; ++stepIndex) {
+            for (int stepIndex = min(frameCounter, 0); stepIndex < steps; ++stepIndex) {
                 float u = (float(stepIndex) + noise.y) / float(steps);
                 float offset = max(1.0, u * u * radiusPx);
                 ivec2 q = px + ivec2(round(float(side) * screenAxis * offset));

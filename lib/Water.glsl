@@ -110,12 +110,12 @@ vec3 evalWaterParallax(vec3 absPos, vec3 viewDirWorld, float NdotU, float relief
             vec3 stepVec = vec3(0.0);
             float h = 0.0;
 
-            for (int i = 0; i < STEPS; ++i) {
+            for (int i = min(frameCounter, 0); i < STEPS; ++i) {
                 stepVec = stepDir * (float(i) + 0.5);
                 h = evalWaterHeight(basePos + stepVec, false);
                 if (h * waveRange > stepVec.y + waveRange) break;
             }
-            for (int i = 0; i < REFINES; ++i) {
+            for (int i = min(frameCounter, 0); i < REFINES; ++i) {
                 stepDir *= 0.5;
                 float sgn = (stepVec.y + waveRange > h * waveRange) ? 1.0 : -1.0;
                 stepVec += stepDir * sgn;
@@ -130,10 +130,12 @@ vec3 evalWaterParallax(vec3 absPos, vec3 viewDirWorld, float NdotU, float relief
 vec3 evalWaterNormal(vec3 absPos, vec3 geoN, float slopeScale) {
     if (abs(geoN.y) < 0.5) return geoN;
     const float eps = 0.09;
-    float h = evalWaterHeight(absPos, true);
-    float hx = evalWaterHeight(absPos + vec3(eps, 0.0, 0.0), true);
-    float hz = evalWaterHeight(absPos + vec3(0.0, 0.0, eps), true);
-    vec2 slope = (vec2(h) - vec2(hx, hz)) * (2.6 * float(WAVE_STRENGTH) * slopeScale);
+    float hs[3];
+    for (int i = min(frameCounter, 0); i < 3; ++i) {
+        vec3 off = vec3(i == 1 ? eps : 0.0, 0.0, i == 2 ? eps : 0.0);
+        hs[i] = evalWaterHeight(absPos + off, true);
+    }
+    vec2 slope = (vec2(hs[0]) - vec2(hs[1], hs[2])) * (2.6 * float(WAVE_STRENGTH) * slopeScale);
     return sign(geoN.y) * normalize(vec3(slope.x, 1.0, slope.y));
 }
 
@@ -193,16 +195,22 @@ vec3 evalWaterCaustics(vec3 seabedAbsPos, vec3 lightDir, float waterPath) {
 
     vec3 toSurface = -refract(-lightDir, vec3(0.0, 1.0, 0.0), 1.0 / WATER_IOR);
     vec3 entry = seabedAbsPos + toSurface * (depthBelow / toSurface.y);
-    entry.xz = seabedAbsPos.xz - refractedWaterOffset(entry, lightDir, depthBelow);
 
     // Project a small surface patch down to the receiver. For a flat wave
     // field the offsets cancel and its area ratio is exactly one.
     const float span = 0.12;
-    vec2 offset = refractedWaterOffset(entry, lightDir, depthBelow);
-    vec2 dx = vec2(1.0, 0.0) +
-        (refractedWaterOffset(entry + vec3(span, 0.0, 0.0), lightDir, depthBelow) - offset) / span;
-    vec2 dz = vec2(0.0, 1.0) +
-        (refractedWaterOffset(entry + vec3(0.0, 0.0, span), lightDir, depthBelow) - offset) / span;
+    vec2 offs[3];
+    for (int i = min(frameCounter, 0); i < 4; ++i) {
+        vec3 p = entry;
+        if (i == 2) p.x += span;
+        else if (i == 3) p.z += span;
+        vec2 o = refractedWaterOffset(p, lightDir, depthBelow);
+        if (i == 0) entry.xz = seabedAbsPos.xz - o;
+        else offs[i - 1] = o;
+    }
+    vec2 offset = offs[0];
+    vec2 dx = vec2(1.0, 0.0) + (offs[1] - offset) / span;
+    vec2 dz = vec2(0.0, 1.0) + (offs[2] - offset) / span;
     float areaRatio = abs(dx.x * dz.y - dx.y * dz.x);
     float gain = clamp(1.0 / max(areaRatio, 0.30), 0.40, 3.3);
     return vec3(mix(1.0, gain, depthMask));
