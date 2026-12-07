@@ -71,7 +71,7 @@ void main() {
             #else
                 L += F * evalSky(geoNormal, false) * (0.15 + 0.85 * lodLight.y);
             #endif
-            #if !defined(SPECULAR_REFLECTIONS) || !defined(LUMITHOS_OVERWORLD)
+            #if !defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
                 if (dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
                     L += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
             #endif

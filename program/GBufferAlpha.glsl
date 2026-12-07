@@ -4,11 +4,15 @@
 out vec2 vTexCoord;
 out vec2 vLightmap;
 out vec4 vColor;
+#ifdef TRANSLUCENT_HAND
+out vec3 vGeoNormal;
+#endif
 
 void main() {
     vec4 clipPos = ftransform();
     #ifdef TRANSLUCENT_HAND
         clipPos = applyRenderScaleClip(clipPos, false);
+        vGeoNormal = normalize(mat3(gbufferModelViewInverse) * normalize(gl_NormalMatrix * gl_Normal));
     #else
         clipPos = applyRenderScaleClip(clipPos, true);
     #endif
@@ -21,7 +25,11 @@ void main() {
 
 #ifdef FSH
 #include "/fx/lib/DistantDepth.glsl"
-#ifndef TRANSLUCENT_HAND
+#ifdef TRANSLUCENT_HAND
+#include "/fx/lib/Atmosphere.glsl"
+#include "/fx/lib/RasterLighting.glsl"
+uniform ivec2 eyeBrightness;
+#else
 #include "/fx/lib/WaterVolume.glsl"
 #endif
 uniform sampler2D gtexture;
@@ -30,6 +38,9 @@ uniform sampler2D lightmap;
 in vec2 vTexCoord;
 in vec2 vLightmap;
 in vec4 vColor;
+#ifdef TRANSLUCENT_HAND
+in vec3 vGeoNormal;
+#endif
 
 #ifdef TRANSLUCENT_HAND
     /* RENDERTARGETS: 9,13 */
@@ -52,13 +63,31 @@ void main() {
             && linearizeDepth(gl_FragCoord.z) > -lodView.z) discard;
     #endif
     vec3 albedo = srgbToLinear(saturate(tex.rgb));
-    vec3 lighting = srgbToLinear(texture(lightmap, clamp(vLightmap, vec2(0.03125), vec2(0.96875))).rgb);
     #ifdef TRANSLUCENT_HAND
+        vec3 N = normalize(vGeoNormal);
+        if (!gl_FrontFacing) N = -N;
+        vec2 handLightmap = saturate(vec2(eyeBrightnessSmooth) / 240.0)
+                          * vec2(greaterThan(eyeBrightness, ivec2(0)));
+        #ifdef DIFFUSE_PATH_TRACING
+            vec3 handGI = diffuseSkyForNormal(N, 2);
+            float directVis = skyVisForNormal(getShadowLightDir());
+        #else
+            vec3 handGI = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(N, handLightmap.y);
+            float directVis = smoothstep(0.42, 0.94, handLightmap.y);
+        #endif
+        #ifdef LUMITHOS_END
+            directVis = 1.0;
+        #elif defined(LUMITHOS_OVERWORLD)
+            if (handLightmap.y <= 0.0) directVis = 0.0;
+        #endif
+        vec3 direct = getDirectLightColor() * (max(dot(N, getShadowLightDir()), 0.0) * INV_PI * directVis);
+        vec3 lighting = handGI + direct;
         float diffuseOpacity = smoothstep(0.62, 0.98, coverage);
         vec3 T = (1.0 - diffuseOpacity) * evalGlassTransmittance(tex.rgb, coverage);
         radianceOut = vec4(albedo * lighting * diffuseOpacity, 1.0 - luma(T));
         transmitOut = vec4(T, 1.0);
     #else
+        vec3 lighting = srgbToLinear(texture(lightmap, clamp(vLightmap, vec2(0.03125), vec2(0.96875))).rgb);
         vec3 radiance = albedo * lighting;
         vec3 view = screenToView(vec3(gl_FragCoord.xy * texelSize(), gl_FragCoord.z));
         if (isEyeInWater == 1) immerseWaterLayer(view, vec3(0.0), radiance);

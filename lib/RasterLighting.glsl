@@ -13,6 +13,14 @@ vec3 diffuseSkyForNormal(vec3 normal, int row) {
          + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, row), 0).rgb;
 }
 
+float skyVisForNormal(vec3 normal) {
+    vec3 weight = normal * normal;
+    ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
+    return saturate(weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, 0), 0).a
+                  + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, 0), 0).a
+                  + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, 0), 0).a);
+}
+
 // With vanilla smooth lighting off, a whole block face can have one lightmap
 // value. Interpolate the field on the world-space face grid, not across image
 // edges. Missing, off-plane and occluded neighbours keep the original sample.
