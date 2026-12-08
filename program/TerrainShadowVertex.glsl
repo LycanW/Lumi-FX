@@ -60,7 +60,7 @@ void main() {
                 atomicMax(WATER_HEIGHT(ivec2(x, z)), height);
         }
     #endif
-    #ifdef TERRAIN_FOG
+    #ifdef LUMI_FOG_TERRAIN_GRID
         if ((lane & 3u) == 0u && gl_Normal.y > 0.75 && sky > 0.45 &&
             (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || gIsWater != 0) && material != 10002)
             captureFogGround(voxelToWorldPos((p0 + p2) * 0.5), false);

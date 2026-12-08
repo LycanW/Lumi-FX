@@ -3,7 +3,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 const ivec3 workGroups = ivec3(8, 8, 1);
 
-#ifdef TERRAIN_FOG
+#ifdef LUMI_FOG_TERRAIN_GRID
 int groundAt(ivec2 cell) {
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(fogGridSide)))) return fogMissing;
     int y = FOG_HEIGHT(fogCellIndex(cell));
@@ -27,7 +27,7 @@ float fogPatch(vec2 p, int mask) {
 #endif
 
 void main() {
-    #ifdef TERRAIN_FOG
+    #ifdef LUMI_FOG_TERRAIN_GRID
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
     int index = fogCellIndex(cell);
     int ground = groundAt(cell);

@@ -2,7 +2,12 @@
 #define LIB_TERRAIN_GRID_GLSL
 #include "/fx/lib/FrameControl.glsl"
 
-#if defined(TERRAIN_FOG) || defined(DISTANT_HORIZONS) || (defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD))
+// Existing hosts keep terrain fog unless they explicitly select the haze-only path.
+#if defined(TERRAIN_FOG) && !defined(LUMI_FOG_NO_TERRAIN_MEDIUM)
+    #define LUMI_FOG_TERRAIN_GRID
+#endif
+
+#if defined(LUMI_FOG_TERRAIN_GRID) || defined(DISTANT_HORIZONS) || (defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD))
 #define TERRAIN_WORD(i) lumiFrame.terrainRecords[uint(i) >> 2u][uint(i) & 3u]
 #endif
 
@@ -13,7 +18,7 @@ const uint lodRegionWords = 2048u;
 #define LOD_LIGHT_REGION(i) TERRAIN_WORD(lodLightSlots + (i))
 #endif
 
-#ifdef TERRAIN_FOG
+#ifdef LUMI_FOG_TERRAIN_GRID
 const int fogGridSide = 64;
 const int fogCellCount = fogGridSide * fogGridSide;
 const int fogMissing = -1000000;
@@ -47,6 +52,17 @@ vec2 fogGridPosition(vec2 relativeXZ) {
 
 int fogCellIndex(ivec2 cell) { return cell.x + fogGridSide * cell.y; }
 
+void captureFogGround(vec3 worldPos, bool lod) {
+    ivec2 cell = ivec2(floor(fogGridPosition(worldPos.xz)));
+    if (abs(worldPos.y) > fogRange + 64.0 || any(lessThan(cell, ivec2(0))) ||
+        any(greaterThanEqual(cell, ivec2(fogGridSide)))) return;
+    int y = int(round((worldPos.y + cameraPositionFract.y) * 16.0));
+    // A vanilla observation wins over every LOD sample in the same column.
+    atomicMax(FOG_HEIGHT(fogCellIndex(cell)), lod ? y - fogLodBias : y);
+}
+#endif
+
+#ifdef TERRAIN_FOG
 // Diurnal radiation-fog rhythm on the circular sunAngle [0, 1) cycle (0.0 = 06:00 sunrise,
 // 0.25 = 12:00 noon, 0.50 = 18:00 sunset, 0.75 = 00:00 midnight):
 //   x = pre-dawn / early-morning radiation fog peak (~05:00, fades smoothly through late morning)
@@ -55,15 +71,6 @@ vec2 fogDiurnalFactors() {
     float morningMist = exp(-2.6 * (1.0 - cos(TWO_PI * (sunAngle - 0.96))));
     float eveningHaze = exp(-7.5 * (1.0 - cos(TWO_PI * (sunAngle - 0.50))));
     return vec2(morningMist, eveningHaze);
-}
-
-void captureFogGround(vec3 worldPos, bool lod) {
-    ivec2 cell = ivec2(floor(fogGridPosition(worldPos.xz)));
-    if (abs(worldPos.y) > fogRange + 64.0 || any(lessThan(cell, ivec2(0))) ||
-        any(greaterThanEqual(cell, ivec2(fogGridSide)))) return;
-    int y = int(round((worldPos.y + cameraPositionFract.y) * 16.0));
-    // A vanilla observation wins over every LOD sample in the same column.
-    atomicMax(FOG_HEIGHT(fogCellIndex(cell)), lod ? y - fogLodBias : y);
 }
 #endif
 #endif

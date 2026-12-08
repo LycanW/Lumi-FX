@@ -6,6 +6,7 @@
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/RasterLighting.glsl"
 
+#ifdef LUMI_FOG_TERRAIN_GRID
 // Sample the per-column terrain valley fog layer solved by deferred13_a.
 // Returns the local valley extinction and outputs the smoothed ground Y (camera-relative)
 // plus ground coverage weight in [0, 1] for anchoring the atmospheric haze baseline.
@@ -27,6 +28,7 @@ float sampleValleyMedium(vec3 relPos, out float groundRelY, out float groundWeig
     float top = max(field.y / field.w, 0.01);
     return field.z * smoothstep(-0.35, 0.85, h) * (1.0 - smoothstep(0.18, 1.0, h / top));
 }
+#endif
 
 // 2x2 bilinear shadow visibility with stained-glass tinting and smooth shadow-edge fade.
 vec3 fogShadowVisibility(vec3 relPos, vec3 rawShadowClip, float distFromCam, vec3 lightDir, float bias, float invShadowRes) {
@@ -40,23 +42,23 @@ vec3 fogShadowVisibility(vec3 relPos, vec3 rawShadowClip, float distFromCam, vec
             vec2 p = sp.xy * float(shadowMapResolution) - 0.5;
             vec2 f = fract(p);
             vec2 gatherUV = (floor(p) + 1.0) * invShadowRes;
-        vec4 opaque4 = textureGather(shadowtex1, gatherUV, 0);
-        vec4 lit4 = step(vec4(ref), opaque4);
-        float opaqueVis = mix(mix(lit4.w, lit4.z, f.x), mix(lit4.x, lit4.y, f.x), f.y);
-        vec3 shadowCol = vec3(opaqueVis);
-        if (opaqueVis > 1e-4) {
-            vec4 all4 = textureGather(shadowtex0, gatherUV, 0);
-            if (any(lessThan(all4, vec4(ref)))) {
-                vec4 sc = textureLod(shadowcolor0, sp.xy, 0.0);
-                // Water is tagged with alpha == 0.0; only stained glass tints air light shafts.
-                if (sc.a >= 0.05) {
-                    vec4 hitTrans4 = step(all4, vec4(ref)) * lit4;
-                    float transCov = mix(mix(hitTrans4.w, hitTrans4.z, f.x), mix(hitTrans4.x, hitTrans4.y, f.x), f.y);
-                    vec3 tint = evalGlassTransmittance(sc.rgb, sc.a);
-                    shadowCol = mix(shadowCol, tint * opaqueVis, saturate(transCov / max(opaqueVis, 1e-4)));
+            vec4 opaque4 = textureGather(shadowtex1, gatherUV, 0);
+            vec4 lit4 = step(vec4(ref), opaque4);
+            float opaqueVis = mix(mix(lit4.w, lit4.z, f.x), mix(lit4.x, lit4.y, f.x), f.y);
+            vec3 shadowCol = vec3(opaqueVis);
+            if (opaqueVis > 1e-4) {
+                vec4 all4 = textureGather(shadowtex0, gatherUV, 0);
+                if (any(lessThan(all4, vec4(ref)))) {
+                    vec4 sc = textureLod(shadowcolor0, sp.xy, 0.0);
+                    // Water is tagged with alpha == 0.0; only stained glass tints air light shafts.
+                    if (sc.a >= 0.05) {
+                        vec4 hitTrans4 = step(all4, vec4(ref)) * lit4;
+                        float transCov = mix(mix(hitTrans4.w, hitTrans4.z, f.x), mix(hitTrans4.x, hitTrans4.y, f.x), f.y);
+                        vec3 tint = evalGlassTransmittance(sc.rgb, sc.a);
+                        shadowCol = mix(shadowCol, tint * opaqueVis, saturate(transCov / max(opaqueVis, 1e-4)));
+                    }
                 }
             }
-        }
             vis = mix(vec3(1.0), shadowCol, coverage);
         }
     }
@@ -74,12 +76,14 @@ float maxVolumetricFogDistance() {
     #endif
 }
 
-// Full-resolution volumetric terrain & boundary-layer fog with smooth light shafts.
-// Combines the terrain-following valley fog field with an exponential boundary-layer
+// Volumetric air fog with smooth light shafts on both full- and half-resolution paths.
+// Combines the optional terrain-following valley fog field with an exponential boundary-layer
 // aerosol profile following a natural diurnal radiation-fog rhythm (peaking pre-dawn
 // through early morning, clearing by midday, light haze at sunset) while strictly
 // stopping at water surfaces (never bleeding underwater).
-void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float endDist, ivec2 px) {
+void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float endDist, ivec2 px,
+                        out float appliedTrans) {
+    appliedTrans = 1.0;
     if (isEyeInWater != 0) return;
     float segLen = endDist - startDist;
     if (segLen <= 0.02) return;
@@ -133,11 +137,15 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
         float ds = segLen * (0.25 + 1.5 * u) * invSteps;
 
         vec3 relPos = eyePos + rayDir * t;
-        float groundRelY, groundWeight;
-        float valleySigma = sampleValleyMedium(relPos, groundRelY, groundWeight)
-                          * (1.0 - smoothstep(188.0, fogRange, t));
-
-        float baseRelY = mix(defaultBaseRelY, groundRelY, groundWeight);
+        #ifdef LUMI_FOG_TERRAIN_GRID
+            float groundRelY, groundWeight;
+            float valleySigma = sampleValleyMedium(relPos, groundRelY, groundWeight)
+                              * (1.0 - smoothstep(188.0, fogRange, t));
+            float baseRelY = mix(defaultBaseRelY, groundRelY, groundWeight);
+        #else
+            const float valleySigma = 0.0;
+            float baseRelY = defaultBaseRelY;
+        #endif
         float heightAboveBase = max(relPos.y - baseRelY, 0.0);
         float hazeSigma = hazeBase * exp(-heightAboveBase / hazeScaleHeight)
                         * (1.0 - smoothstep(endDist * 0.85, maxFogDist, t));
@@ -168,8 +176,13 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
     vec3 inScatterAmbient = skyAmbient * (ambientIntegral * eyeSkySmooth);
     vec3 inScatterDirect  = directCol * directIntegral * (directPhase * 1.15 * weatherSunFade);
 
-    float appliedTrans = mix(1.0, transmittance, eyeSkySmooth);
+    appliedTrans = mix(1.0, transmittance, eyeSkySmooth);
     color = color * appliedTrans + inScatterAmbient + inScatterDirect;
+}
+
+void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float endDist, ivec2 px) {
+    float unusedTransmission;
+    applyVolumetricFog(color, rayDir, startDist, endDist, px, unusedTransmission);
 }
 #endif
 #endif
