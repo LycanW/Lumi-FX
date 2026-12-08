@@ -3,7 +3,6 @@
 
 #include "/fx/lib/Atmosphere.glsl"
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
-#include "/fx/lib/NubisDomain.glsl"
 #include "/fx/lib/ScreenCloudTiles.glsl"
 #endif
 
@@ -24,15 +23,8 @@ vec3 evalMirrorSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
                     vec2 chart = vec2(fract(uv.x) * float(cloudChartSize.x) - 0.5, uv.y * float(cloudChartSize.y - 1));
                     vec2 local;
                     uint page = cloudPage(chart, local);
-                    int last = int(cloudTiles.words[cloudCaptureSlot(page)]) - 1;
-                    int cut = nubisFrames[frameCounter % cloudFrames].viewport.w;
-                    if (last >= cut && last <= frameCounter && frameCounter - last <= cloudUpdatePeriod) {
-                        local = clamp(local, vec2(0.0), vec2(cloudStoredSide - 1));
-                        ivec2 p = ivec2(local), next = min(p + 1, ivec2(cloudStoredSide - 1));
-                        vec2 f = fract(local);
-                        vec4 a = mix(cloudFieldFetch(page, p), cloudFieldFetch(page, ivec2(next.x, p.y)), f.x);
-                        vec4 b = mix(cloudFieldFetch(page, ivec2(p.x, next.y)), cloudFieldFetch(page, next), f.x);
-                        cl = mix(a, b, f.y);
+                    if (cloudCaptureValid(cloudCaptureFrame(page))) {
+                        cl = cloudFieldSample(page, local);
                         sampledTile = true;
                     }
                 }

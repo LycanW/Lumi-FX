@@ -76,7 +76,7 @@ void main() {
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(ivec2(gl_WorkGroupID.xy) * 8, res))) return;
     uint lane = gl_LocalInvocationIndex;
-    if (all(equal(px, ivec2(0)))) cloudTiles.command = uvec4(cloudStoredSide * cloudStoredSide, 0, 1, 0);
+    if (all(equal(px, ivec2(0)))) cloudTiles.command = uvec4(cloudSitesPerPage, 0u, 1u, 0u);
     uvec2 request = uvec2(0u);
     if (all(lessThan(px, res))) {
         vec3 ray = screenCloudRay(px);
@@ -86,10 +86,10 @@ void main() {
             if (ray.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
                 vec2 local, chart = cloudChartPoint(ray);
                 uint page = cloudPage(chart, local);
-                int last = int(cloudTiles.words[cloudCaptureSlot(page)]) - 1;
-                bool valid = last >= nubisFrames[frameCounter % cloudFrames].viewport.w && last < frameCounter && frameCounter - last <= cloudUpdatePeriod;
-                if (valid) valid = cloudHistoryOffset(page, local, chart, ray, last, offset);
-                request = uvec2(page, valid ? 1u : 2u);
+                int last = cloudCaptureFrame(page);
+                bool reuseHistory = last < frameCounter && cloudCaptureValid(last);
+                if (reuseHistory) reuseHistory = cloudHistoryOffset(page, local, chart, ray, last, offset);
+                request = uvec2(page, reuseHistory ? cloudRequestReuse : cloudRequestRefresh);
             } else route = cloudNoSample;
         } else if (isEyeInWater == 0) {
             // Demand-page reflected sky directions for smooth opaque mirrors so mirror sky
@@ -106,13 +106,14 @@ void main() {
                 if (reflDir.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
                     vec2 local, chart = cloudChartPoint(reflDir);
                     uint page = cloudPage(chart, local);
-                    int last = int(cloudTiles.words[cloudCaptureSlot(page)]) - 1;
-                    bool valid = last >= nubisFrames[frameCounter % cloudFrames].viewport.w && last < frameCounter && frameCounter - last <= cloudUpdatePeriod;
-                    request = uvec2(page, valid ? 1u : 2u);
+                    int last = cloudCaptureFrame(page);
+                    bool reuseHistory = last < frameCounter && cloudCaptureValid(last);
+                    request = uvec2(page, reuseHistory ? cloudRequestReuse : cloudRequestRefresh);
                 }
             }
         }
-        imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(route), offset, 0.0));
+        // Only reuse history in the composite if this pixel approved its reprojection.
+        imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(route), offset, float(request.y == cloudRequestReuse)));
     }
     requests[lane] = request;
     barrier();

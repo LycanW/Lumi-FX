@@ -7,7 +7,12 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #endif
 void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
-    uint page = cloudTiles.words[cloudJobSlot(gl_WorkGroupID.y)];
+    uint job = gl_WorkGroupID.y;
+    // Reject truncated rows before they overwrite part of a previously valid page.
+    if (gl_NumWorkGroups.x != cloudSitesPerPage || gl_WorkGroupID.z != 0u ||
+        job >= min(cloudTiles.command.y, uint(cloudPageCount))) return;
+    uint page = cloudTiles.words[cloudJobSlot(job)];
+    if (page >= uint(cloudPageCount)) return;
     uint site = gl_WorkGroupID.x;
     ivec2 local = ivec2(site % uint(cloudStoredSide), site / uint(cloudStoredSide));
     ivec2 p = cloudPageSide * ivec2(page % uint(cloudPageGrid.x), page / uint(cloudPageGrid.x)) + local - cloudBorder;
@@ -21,6 +26,9 @@ void main() {
         cloudTiles.words[i] = packHalf2x16(cloud.rg);
         cloudTiles.words[i + 1u] = packHalf2x16(cloud.ba);
         cloudTiles.words[i + 2u] = floatBitsToUint(distance);
+        // A complete dispatch row covers every site. Consumers run after the
+        // dispatch barrier, not while other sites in this row are still writing.
+        if (site == cloudSitesPerPage - 1u) cloudTiles.words[cloudCaptureSlot(page)] = uint(frameCounter) + 1u;
     }
     #endif
 }

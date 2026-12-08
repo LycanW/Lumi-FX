@@ -7,7 +7,7 @@ void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     uint page = gl_GlobalInvocationID.x;
     if (page >= uint(cloudPageCount)) return;
-    uint stamp = uint(frameCounter) + 1u;
+
     uint request = cloudTiles.words[page];
     cloudTiles.words[page] = 0u;
     bool reset = frameCounter == nubisFrames[frameCounter % cloudFrames].viewport.w;
@@ -17,8 +17,8 @@ void main() {
     // Distribute refreshes across both azimuth and elevation each frame.
     uint sub = (tile.x + 3u * tile.y) & 7u;
     uint phase = (sub + 8u * ((tile.y + 3u * sub) & 7u) + (tile.x / 8u) * 13u + (tile.y / 8u) * 29u) % uint(cloudUpdatePeriod);
-    if (!reset && request == 1u && uint(frameCounter) % uint(cloudUpdatePeriod) != phase) return;
-    cloudTiles.words[cloudCaptureSlot(page)] = stamp;
+    if (!reset && request == cloudRequestReuse && uint(frameCounter) % uint(cloudUpdatePeriod) != phase) return;
+
     uint job = atomicAdd(cloudTiles.command.y, 1u);
     cloudTiles.words[cloudJobSlot(job)] = page;
     #endif
