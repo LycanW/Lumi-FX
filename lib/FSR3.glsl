@@ -71,6 +71,7 @@ uint fsr3ReconDepthIndex(ivec2 px, ivec2 rRes) {
 //   Row 0: [0]=InternalColor+Lock even, [1]=InternalColor+Lock odd, [2]=RCAS final HDR
 //   Row 1: [0]=LumaHistory even (rRes), [1]=LumaHistory odd (rRes), [2]=NewLocks (dRes)
 //   Row 2: [0]=CurrLuma+Accum even (rRes), [1]=CurrLuma+Accum odd (rRes)
+//   At 1:1 with LUMI_FSR_NATIVE_AA, NewLocks use the state tiles' blue channel instead.
 ivec2 fsr3HistTileOff(int side, ivec2 dRes)       { return ivec2(side * dRes.x, 0); }
 ivec2 fsr3RcasTileOff(ivec2 dRes)                 { return ivec2(2 * dRes.x, 0); }
 ivec2 fsr3LumaHistTileOff(int side, ivec2 dRes)   { return ivec2(side * dRes.x, dRes.y); }
@@ -189,6 +190,22 @@ vec4 fsr3Lanczos2Approx4(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float f) {
 // Sentinel in taaHistTex.a marking first-person hand pixels (never blended into world history).
 const float FSR3_HAND_HISTORY_SENTINEL = -1.5;
 
+#ifdef LUMI_FSR_STATIC_HISTORY_TAPS
+vec4 fsr3ReadHistoryTap(sampler2D tex, ivec2 pos, ivec2 maxPx, ivec2 tileOff, vec4 fallback) {
+    vec4 s = texelFetch(tex, clamp(pos, ivec2(0), maxPx) + tileOff, 0);
+    return (s.a < FSR3_HAND_HISTORY_SENTINEL || any(isnan(s)) || any(isinf(s))) ? fallback : s;
+}
+
+vec4 fsr3LanczosHistoryWeights(float f) {
+    return vec4(fsr3Lanczos2ApproxNoClamp(-1.0 - f), fsr3Lanczos2ApproxNoClamp(0.0 - f),
+                fsr3Lanczos2ApproxNoClamp(1.0 - f), fsr3Lanczos2ApproxNoClamp(2.0 - f));
+}
+
+vec4 fsr3FilterHistory4(vec4 c0, vec4 c1, vec4 c2, vec4 c3, vec4 w, float total) {
+    return (w.x * c0 + w.y * c1 + w.z * c2 + w.w * c3) / total;
+}
+#endif
+
 // Official AMD FidelityFX FSR 3.1.4 16-tap 4x4 separable Lanczos2 history reprojection
 // with 2x2 deringing clamp and first-person hand-tap isolation.
 vec4 fsr3FetchHistoryBicubic(sampler2D tex, vec2 coord, ivec2 res, ivec2 tileOff, out bool validHistory) {
@@ -220,6 +237,27 @@ vec4 fsr3FetchHistoryBicubic(sampler2D tex, vec2 coord, ivec2 res, ivec2 tileOff
         return (t11 * w.x + t21 * w.y + t12 * w.z + t22 * w.w) / support;
     }
 
+    #ifdef LUMI_FSR_STATIC_HISTORY_TAPS
+        // Same taps, fallback samples and normalization. Compute the horizontal weights once.
+        vec4 wx = fsr3LanczosHistoryWeights(f.x);
+        float sx = wx.x + wx.y + wx.z + wx.w;
+        vec4 row0 = fsr3FilterHistory4(
+            fsr3ReadHistoryTap(tex, base + ivec2(-1, -1), maxPx, tileOff, t11),
+            fsr3ReadHistoryTap(tex, base + ivec2( 0, -1), maxPx, tileOff, t11),
+            fsr3ReadHistoryTap(tex, base + ivec2( 1, -1), maxPx, tileOff, t21),
+            fsr3ReadHistoryTap(tex, base + ivec2( 2, -1), maxPx, tileOff, t21), wx, sx);
+        vec4 row1 = fsr3FilterHistory4(
+            fsr3ReadHistoryTap(tex, base + ivec2(-1, 0), maxPx, tileOff, t11), t11, t21,
+            fsr3ReadHistoryTap(tex, base + ivec2( 2, 0), maxPx, tileOff, t21), wx, sx);
+        vec4 row2 = fsr3FilterHistory4(
+            fsr3ReadHistoryTap(tex, base + ivec2(-1, 1), maxPx, tileOff, t12), t12, t22,
+            fsr3ReadHistoryTap(tex, base + ivec2( 2, 1), maxPx, tileOff, t22), wx, sx);
+        vec4 row3 = fsr3FilterHistory4(
+            fsr3ReadHistoryTap(tex, base + ivec2(-1, 2), maxPx, tileOff, t12),
+            fsr3ReadHistoryTap(tex, base + ivec2( 0, 2), maxPx, tileOff, t12),
+            fsr3ReadHistoryTap(tex, base + ivec2( 1, 2), maxPx, tileOff, t22),
+            fsr3ReadHistoryTap(tex, base + ivec2( 2, 2), maxPx, tileOff, t22), wx, sx);
+    #else
     vec4 c[4][4];
     c[1][1] = t11; c[2][1] = t21; c[1][2] = t12; c[2][2] = t22;
 
@@ -239,6 +277,7 @@ vec4 fsr3FetchHistoryBicubic(sampler2D tex, vec2 coord, ivec2 res, ivec2 tileOff
     vec4 row1 = fsr3Lanczos2Approx4(c[0][1], c[1][1], c[2][1], c[3][1], f.x);
     vec4 row2 = fsr3Lanczos2Approx4(c[0][2], c[1][2], c[2][2], c[3][2], f.x);
     vec4 row3 = fsr3Lanczos2Approx4(c[0][3], c[1][3], c[2][3], c[3][3], f.x);
+    #endif
     vec4 colorXY = fsr3Lanczos2Approx4(row0, row1, row2, row3, f.y);
 
     vec4 deringingMin = min(min(t11, t21), min(t12, t22));

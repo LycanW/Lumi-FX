@@ -277,16 +277,20 @@ void main() {
     int prevSide = currSide ^ 1;
     ivec2 currHistOff = fsr3HistTileOff(currSide, dRes);
     ivec2 prevHistOff = fsr3HistTileOff(prevSide, dRes);
-    ivec2 newLocksOff = fsr3NewLocksTileOff(dRes);
-
     vec2 downscaleFactor = renderScaleRatio();
     vec2 fHrUv = (vec2(px) + 0.5) / vec2(dRes);
     vec2 renderCenter = (vec2(px) + 0.5) * downscaleFactor;
     ivec2 renderBase = clamp(ivec2(floor(renderCenter)), ivec2(0), rRes - 1);
 
-    // Read NewLocks before clearing it to 0 for next frame (exact official StoreNewLocks(iPxHrPos, 0)).
-    float newLockRaw = max(texelFetch(taaHistTex, px + newLocksOff, 0).r, 0.0);
-    imageStore(taaHistImg, px + newLocksOff, vec4(0.0));
+    #ifdef LUMI_FSR_NATIVE_AA
+        float newLockRaw = texelFetch(taaHistTex, px + fsr3StateTileOff(currSide, dRes), 0).b;
+    #else
+
+        // Clear NewLocks for the sparse scatter from the next frame.
+        ivec2 newLocksOff = fsr3NewLocksTileOff(dRes);
+        float newLockRaw = max(texelFetch(taaHistTex, px + newLocksOff, 0).r, 0.0);
+        imageStore(taaHistImg, px + newLocksOff, vec4(0.0));
+    #endif
 
     vec4 centerRaw = texelFetch(scratchTex, renderBase, 0);
     bool isHandPixel = (centerRaw.a < -0.5);

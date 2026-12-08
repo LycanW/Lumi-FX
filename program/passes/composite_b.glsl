@@ -186,17 +186,19 @@ void main() {
     float fDisocclusion = computeDisocclusions(uv, mv, sceneViewDepth(dilatedDepth), rRes);
     fDisocclusion = max(fDisocclusion, rawMasks.a); // Include prev-hand & entity-reflection pose invalidation.
 
-    // Official AMD FSR 3.1.4 3x3 DilateReactiveMasks.
-    float dilatedReactive = 0.0;
-    ivec2 maxR = rRes - 1;
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            ivec2 q = clamp(px + ivec2(x, y), ivec2(0), maxR);
-            dilatedReactive = max(dilatedReactive, texelFetch(scratchTex, q + rawMaskOff, 0).r);
+    float fShadingChange = computeShadingChange(uv, dRes, rRes);
+    #ifndef LUMI_FSR_ZERO_RAW_REACTIVE_MASK
+        // Official AMD FSR 3.1.4 3x3 DilateReactiveMasks.
+        float dilatedReactive = 0.0;
+        ivec2 maxR = rRes - 1;
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                ivec2 q = clamp(px + ivec2(x, y), ivec2(0), maxR);
+                dilatedReactive = max(dilatedReactive, texelFetch(scratchTex, q + rawMaskOff, 0).r);
+            }
         }
-    }
-
-    float fShadingChange = max(dilatedReactive, computeShadingChange(uv, dRes, rRes));
+        fShadingChange = max(dilatedReactive, fShadingChange);
+    #endif
     float fMotionDivergence = computeMotionDivergence(uv, mv, dilatedDepth, rRes);
     float fDilatedTransComp = fsr3SampleRectBilinear(scratchTex, uv, rawMaskOff, rRes).g;
     float fFinalReactiveness = max(fMotionDivergence, fDilatedTransComp);
@@ -212,16 +214,23 @@ void main() {
     fAccumulation *= float(round(fAccumulation * 100.0) > 1.0);
 
     float nextAccumulation = saturate(fAccumulation + FSR3_ACCUM_ADDED_PER_FRAME);
-    imageStore(taaHistImg, px + currStateOff, roundHalf(vec4(currLuma, nextAccumulation, 0.0, 0.0)));
     imageStore(diffuseWorkImg, px + fsr3DilatedMasksTileOff(), roundHalf(vec4(fFinalReactiveness, fDisocclusion, fShadingChange, fAccumulation)));
 
-    // Official AMD FSR 3.1.4 Thin-Feature NewLocks scatter.
     float exposure = fsr3Exposure(exposureTex);
     float lockStrength = computeThinFeatureConfidence(px, rRes, exposure);
-    if (lockStrength > (1.0 / 100.0)) {
-        ivec2 hrPos = fsr3ComputeHrPosFromLrPos(px, getTaaJitterPx(frameCounter), rRes, dRes);
-        if (fsr3IsOnScreen(hrPos, dRes)) {
-            imageStore(taaHistImg, hrPos + fsr3NewLocksTileOff(dRes), roundHalf(vec4(lockStrength, 0.0, 0.0, 0.0)));
+    #ifdef LUMI_FSR_NATIVE_AA
+        // At 1:1, jitter strictly inside (-0.5, 0.5) maps the lock to the same pixel.
+        // Overwrite it with the state each frame, including zero for a rejected lock.
+        float newLock = lockStrength > (1.0 / 100.0) ? lockStrength : 0.0;
+        imageStore(taaHistImg, px + currStateOff, roundHalf(vec4(currLuma, nextAccumulation, newLock, 0.0)));
+    #else
+        imageStore(taaHistImg, px + currStateOff, roundHalf(vec4(currLuma, nextAccumulation, 0.0, 0.0)));
+        // Official AMD FSR 3.1.4 Thin-Feature NewLocks scatter.
+        if (lockStrength > (1.0 / 100.0)) {
+            ivec2 hrPos = fsr3ComputeHrPosFromLrPos(px, getTaaJitterPx(frameCounter), rRes, dRes);
+            if (fsr3IsOnScreen(hrPos, dRes)) {
+                imageStore(taaHistImg, hrPos + fsr3NewLocksTileOff(dRes), roundHalf(vec4(lockStrength, 0.0, 0.0, 0.0)));
+            }
         }
-    }
+    #endif
 }
