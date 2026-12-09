@@ -17,19 +17,11 @@ vec3 evalMirrorSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
         if (fullSphere || d.y > -0.02) {
             vec2 uv = cloudDomeDirToUV(d, fullSphere);
             vec4 cl;
-            bool sampledTile = false;
             #if CLOUD_MODE == 1 && DEBUG_VIEW == 0
-                if (useMirrorCache) {
-                    vec2 chart = vec2(fract(uv.x) * float(cloudChartSize.x) - 0.5, uv.y * float(cloudChartSize.y - 1));
-                    vec2 local;
-                    uint page = cloudPage(chart, local);
-                    if (cloudCaptureValid(cloudCaptureFrame(page))) {
-                        cl = cloudFieldSample(page, local);
-                        sampledTile = true;
-                    }
-                }
+                if (useMirrorCache) cl = cloudAtlasResolve(uv, d);
+                else
             #endif
-            if (!sampledTile) {
+            {
                 const vec2 cRes = vec2(CLOUD_SKY_RES);
                 vec2 cuv = (clamp(uv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
                 cl = textureLod(colortex10, cuv, 0.0);

@@ -3,7 +3,11 @@
 const int nubisGroupSize = int(gl_WorkGroupSize.x * gl_WorkGroupSize.y);
 const int lightStrata = 8;
 shared vec2 viewSamples[nubisViewSteps];
+#ifdef NUBIS_CONTINUOUS_TRANSPORT
+shared vec3 scattering[lightStrata];
+#else
 shared vec2 scattering[lightStrata];
+#endif
 shared float partialSun[nubisGroupSize];
 shared vec2 lightSites[lightStrata];
 shared int litCount;
@@ -53,7 +57,9 @@ vec4 nubisGroupMarch(vec3 origin, vec3 ray, vec2 span, int cap, float jitter) {
     }
     barrier();
     vec3 light = getShadowLightDir();
+    #ifndef NUBIS_CONTINUOUS_TRANSPORT
     float phase = nubisViewPhase(ray, light);
+    #endif
     const int teamSize = 8;
     for (int batch = 0; batch < litCount; batch += nubisGroupSize / teamSize) {
         int sampleId = batch + lane / teamSize;
@@ -64,15 +70,29 @@ vec4 nubisGroupMarch(vec3 origin, vec3 ray, vec2 span, int cap, float jitter) {
         if (tap == 0 && sampleId < litCount) {
             float sum = partialSun[lane];
             for (int j = 1; j < teamSize; ++j) sum += partialSun[lane + j];
+            #ifdef NUBIS_CONTINUOUS_TRANSPORT
+            // Same Nubis scattering lobes, with the view phase deferred to resolve.
+            scattering[sampleId] = lightSites[sampleId].y * vec3(exp(-sum), 0.09 * exp(-0.24 * sum),
+                                                               mix(0.38, 1.05, exp(-0.32 * sum)));
+            #else
             scattering[sampleId] = lightSites[sampleId].y * nubisScattering(phase, sum);
+            #endif
         }
         barrier();
     }
     vec4 result = nubisClear;
     if (lane == 0 && 1.0 - integral.x > 1e-5) {
+        #ifdef NUBIS_CONTINUOUS_TRANSPORT
+        vec3 lightSum = vec3(0.0);
+        #else
         vec2 lightSum = vec2(0.0);
+        #endif
         for (int k = 0; k < litCount; ++k) lightSum += scattering[k];
+        #ifdef NUBIS_CONTINUOUS_TRANSPORT
+        result = vec4(lightSum, integral.x);
+        #else
         result = nubisRadiance(origin, ray, integral.y, integral.x, lightSum);
+        #endif
     }
     barrier();
     return result;

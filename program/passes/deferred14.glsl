@@ -10,38 +10,17 @@ layout(rgba16f) uniform writeonly image2D colorimg5;
 #define SCREEN_CLOUD_TILES_WRITE
 #include "/fx/lib/ScreenCloud.glsl"
 layout(rgba16f) uniform writeonly image2D scratchImg;
-shared uvec2 requests[64];
+shared uvec4 requests[64];
 
-bool cloudHistoryOffset(uint page, vec2 local, vec2 chart, vec3 ray, int last, out vec2 offset) {
-    offset = vec2(0.0);
-    NubisViewFrame source = nubisFrames[last % cloudFrames];
-    vec3 move = vec3(cameraPositionInt - source.cameraDay.xyz) + cameraPositionFract - source.fractionTime.xyz;
-    move.xz -= nubisWindVelocity * (0.05 * float(nubisElapsedTicks(source)));
-    if (all(equal(move, vec3(0.0)))) return true;
-    ivec2 p = ivec2(floor(local));
-    // Opacity-weighted depth follows the visible surface across an empty/opaque edge.
-    vec2 f = fract(local);
-    vec2 moments = mix(mix(cloudOpacityDepth(page, p), cloudOpacityDepth(page, p + ivec2(1, 0)), f.x),
-                       mix(cloudOpacityDepth(page, p + ivec2(0, 1)), cloudOpacityDepth(page, p + 1), f.x), f.y);
-    float distance;
-    if (moments.x > 0.0) distance = moments.y / moments.x;
-    else {
-        vec2 first, second;
-        nubisViewSpans(nubisCamera(), ray, nubisTraceDistance, first, second);
-        vec2 span = first.y > first.x ? first : second;
-        if (span.y <= span.x) return true;
-        distance = 0.5 * (span.x + span.y);
-    }
-    // The recorded sample lies on a sphere at the measured distance about the old eye.
-    float along = dot(move, ray);
-    float disc = distance * distance - dot(move - ray * along, move - ray * along);
-    if (disc <= 0.0) return false;
-    float t = sqrt(disc) - along;
-    if (t <= 0.0) return false;
-    offset = cloudChartPoint(normalize(t * ray + move)) - chart;
-    offset.x -= round(offset.x / float(cloudChartSize.x)) * float(cloudChartSize.x);
-    vec2 projected = local + offset;
-    return all(greaterThanEqual(projected, vec2(0.0))) && all(lessThan(projected, vec2(cloudStoredSide - 1)));
+uvec4 cloudFootprintRequests(vec3 ray) {
+    ivec2 lo, hi;
+    vec2 f;
+    cloudAtlasTaps(cloudChartPoint(ray), lo, hi, f);
+    uvec4 pages = cloudAtlasPages(lo, hi);
+    bool acrossX = pages.y != pages.x;
+    bool acrossY = pages.z != pages.x;
+    return uvec4(pages.x, acrossX ? pages.y : cloudNoPage, acrossY ? pages.z : cloudNoPage,
+                 acrossX && acrossY ? pages.w : cloudNoPage);
 }
 
 uint classifyScreenCloud(ivec2 px, vec3 ray) {
@@ -76,20 +55,18 @@ void main() {
     ivec2 res = ivec2(screenSize());
     if (any(greaterThanEqual(ivec2(gl_WorkGroupID.xy) * 8, res))) return;
     uint lane = gl_LocalInvocationIndex;
-    if (all(equal(px, ivec2(0)))) cloudTiles.command = uvec4(cloudSitesPerPage, 0u, 1u, 0u);
-    uvec2 request = uvec2(0u);
+    if (lane == 0u && all(equal(gl_WorkGroupID, uvec3(0u)))) {
+        uint now = cloudFrameStamp();
+        cloudTiles.fullCommand = uvec4(cloudSitesPerPage, 0u, 1u, now);
+        cloudTiles.partialCommand = uvec4(cloudPartialSites, 0u, 1u, now);
+    }
+    uvec4 request = uvec4(cloudNoPage);
     if (all(lessThan(px, res))) {
         vec3 ray = screenCloudRay(px);
         uint route = classifyScreenCloud(px, ray);
-        vec2 offset = vec2(0.0);
         if (route != cloudNoSample) {
             if (ray.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
-                vec2 local, chart = cloudChartPoint(ray);
-                uint page = cloudPage(chart, local);
-                int last = cloudCaptureFrame(page);
-                bool reuseHistory = last < frameCounter && cloudCaptureValid(last);
-                if (reuseHistory) reuseHistory = cloudHistoryOffset(page, local, chart, ray, last, offset);
-                request = uvec2(page, reuseHistory ? cloudRequestReuse : cloudRequestRefresh);
+                request = cloudFootprintRequests(ray);
             } else route = cloudNoSample;
         } else if (isEyeInWater == 0) {
             // Demand-page reflected sky directions for smooth opaque mirrors so mirror sky
@@ -104,23 +81,26 @@ void main() {
                 shadeNormal = fixGrazingShadeNormal(shadeNormal, geoNormal, viewDir);
                 vec3 reflDir = clampReflectionAboveGeo(reflect(ray, shadeNormal), geoNormal, viewDir);
                 if (reflDir.y > 0.0 || cloudDomeIncludesLowerHemisphere()) {
-                    vec2 local, chart = cloudChartPoint(reflDir);
-                    uint page = cloudPage(chart, local);
-                    int last = cloudCaptureFrame(page);
-                    bool reuseHistory = last < frameCounter && cloudCaptureValid(last);
-                    request = uvec2(page, reuseHistory ? cloudRequestReuse : cloudRequestRefresh);
+                    request = cloudFootprintRequests(reflDir);
                 }
             }
         }
-        // Only reuse history in the composite if this pixel approved its reprojection.
-        imageStore(scratchImg, px + ivec2(res.x, 0), vec4(float(route), offset, float(request.y == cloudRequestReuse)));
+        ivec2 scratchPx = px + ivec2(res.x, 0);
+        if (all(lessThan(scratchPx, imageSize(scratchImg)))) {
+            imageStore(scratchImg, scratchPx, vec4(float(route), 0.0, 0.0, 0.0));
+        }
     }
     requests[lane] = request;
     barrier();
-    if (request.y == 0u) return;
-    if (gl_LocalInvocationID.x > 0u && all(equal(request, requests[lane - 1u]))) return;
-    if (gl_LocalInvocationID.y > 0u && all(equal(request, requests[lane - 8u]))) return;
-    atomicMax(cloudTiles.words[request.x], request.y);
+    // The earliest lane mentioning a page always emits it. Test against all
+    // taps of left/up neighbors so crossing texel or page edges doesn't spam atomics.
+    uvec4 left = gl_LocalInvocationID.x > 0u ? requests[lane - 1u] : uvec4(cloudNoPage);
+    uvec4 up = gl_LocalInvocationID.y > 0u ? requests[lane - 8u] : uvec4(cloudNoPage);
+    for (int tap = 0; tap < 4; ++tap) {
+        uint page = request[tap];
+        if (page == cloudNoPage || any(equal(uvec4(page), left)) || any(equal(uvec4(page), up))) continue;
+        atomicOr(cloudTiles.words[page], 1u);
+    }
     #else
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 res = ivec2(screenSize());

@@ -11,7 +11,7 @@ vec3 screenCloudRay(ivec2 px) {
 // X wraps in azimuth. Texel centers at both ends in Y represent the horizon/poles.
 vec2 cloudChartPoint(vec3 ray) {
     vec2 uv = cloudDomeDirToUV(ray, cloudDomeIncludesLowerHemisphere());
-    return vec2(fract(uv.x) * float(cloudChartSize.x) - 0.5, uv.y * float(cloudChartSize.y - 1));
+    return cloudAtlasChart(uv);
 }
 
 // Per-pixel source for the screen cloud composite. Clipped clouds are

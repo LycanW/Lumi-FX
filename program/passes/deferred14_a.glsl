@@ -6,20 +6,27 @@ const ivec3 workGroups = ivec3(48, 1, 1); // One lane per angular page.
 void main() {
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
     uint page = gl_GlobalInvocationID.x;
-    if (page >= uint(cloudPageCount)) return;
-
+    if (page >= cloudPageCount) return;
     uint request = cloudTiles.words[page];
     cloudTiles.words[page] = 0u;
-    bool reset = frameCounter == nubisFrames[frameCounter % cloudFrames].viewport.w;
-    if (reset) cloudTiles.words[cloudCaptureSlot(page)] = 0u;
-    if (request == 0u) return;
-    uvec2 tile = uvec2(page % uint(cloudPageGrid.x), page / uint(cloudPageGrid.x));
-    // Distribute refreshes across both azimuth and elevation each frame.
-    uint sub = (tile.x + 3u * tile.y) & 7u;
-    uint phase = (sub + 8u * ((tile.y + 3u * sub) & 7u) + (tile.x / 8u) * 13u + (tile.y / 8u) * 29u) % uint(cloudUpdatePeriod);
-    if (!reset && request == cloudRequestReuse && uint(frameCounter) % uint(cloudUpdatePeriod) != phase) return;
 
-    uint job = atomicAdd(cloudTiles.command.y, 1u);
-    cloudTiles.words[cloudJobSlot(job)] = page;
+    uint now = cloudFrameStamp(), cut = cloudCutStamp();
+    uint residentSlot = cloudResidentSlot(page);
+    // Also clear stamps on the cut itself, in case the frame counter restarted.
+    if (cut == now) cloudTiles.words[residentSlot] = 0u;
+    if (request == 0u || cut > now || cloudTiles.fullCommand.w != now || cloudTiles.partialCommand.w != now) return;
+    uint stamp = cloudTiles.words[residentSlot];
+    // One append per page, to exactly one queue: each has room for all 3072
+    // pages. Each full row traces 256 sites; each partial row traces just four.
+    if (!cloudStampValid(stamp, cut, now) || now - stamp > uint(cloudUpdatePeriod)) {
+        uint row = atomicAdd(cloudTiles.fullCommand.y, 1u);
+        cloudTiles.words[cloudFullSlot(row)] = page;
+    } else {
+        uint row = atomicAdd(cloudTiles.partialCommand.y, 1u);
+        // Snapshot the phase in the job; the four tracing groups may finish in
+        // any order and must not read the cursor while one of them advances it.
+        uint phase = cloudTiles.words[cloudCursorSlot(page)];
+        cloudTiles.words[cloudPartialSlot(row)] = page + cloudPageCount * phase;
+    }
     #endif
 }
