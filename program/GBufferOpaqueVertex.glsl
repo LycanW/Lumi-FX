@@ -1,9 +1,7 @@
 #include "/lib/Resources.glsl"
 
-#ifdef BLOCK_PARALLAX
-    #if defined(STAGE_TERRAIN) && defined(MC_NORMAL_MAP)
-        #define TERRAIN_PARALLAX
-    #endif
+#if defined(BLOCK_PARALLAX) && defined(TERRAIN_SOLID_PASS) && defined(MC_NORMAL_MAP)
+    #define TERRAIN_PARALLAX
 #endif
 
     in vec4 at_tangent;

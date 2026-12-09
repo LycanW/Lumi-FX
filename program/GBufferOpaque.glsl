@@ -1,7 +1,9 @@
 #include "/lib/Resources.glsl"
 
-#ifdef BLOCK_PARALLAX
-    #if defined(STAGE_TERRAIN) && defined(MC_NORMAL_MAP)
+#if defined(BLOCK_PARALLAX) && defined(STAGE_TERRAIN) && defined(MC_NORMAL_MAP)
+    // Preserve LabPBR specular gradients on cutouts even though POM is solid-only.
+    #define TERRAIN_MATERIAL_GRADIENTS
+    #ifdef TERRAIN_SOLID_PASS
         #define TERRAIN_PARALLAX
     #endif
 #endif
@@ -40,10 +42,12 @@
         float frontMask = smoothstep(0.10, 0.45, vNdotV);
         float mipBias = (-0.75 + scaleBias) * frontMask + (scaleBias * 0.5) * (1.0 - frontMask);
         vec2 materialUV = vTexCoord;
-        #ifdef TERRAIN_PARALLAX
-            vec3 reliefWallView = vec3(0.0);
+        #ifdef TERRAIN_MATERIAL_GRADIENTS
             vec2 uvDx = dFdx(vTexCoord);
             vec2 uvDy = dFdy(vTexCoord);
+        #endif
+        #ifdef TERRAIN_PARALLAX
+            vec3 reliefWallView = vec3(0.0);
             vec3 posDx = dFdx(vParallaxViewPos);
             vec3 posDy = dFdy(vParallaxViewPos);
         #endif
@@ -118,7 +122,7 @@
         float sss = 0.0;
         float pbrEmit = 0.0;
         #if defined(MC_SPECULAR_MAP) && !defined(STAGE_BASIC)
-            #ifdef TERRAIN_PARALLAX
+            #ifdef TERRAIN_MATERIAL_GRADIENTS
                 vec4 specTex = sampleLabPBRSpec(specular, materialUV, uvDx, uvDy);
             #else
                 vec4 specTex = sampleLabPBRSpec(specular, materialUV);
