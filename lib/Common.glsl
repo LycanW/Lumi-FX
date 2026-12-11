@@ -246,10 +246,14 @@ float visSmithGGX(float NdotV, float NdotL, float alpha) {
 }
 
 float directGGXLobe(float NdotV, float NdotL, float NdotH, float roughness) {
+    // A finite width keeps the directional light approximation valid at the mirror limit.
     float alpha = max(roughness * roughness, 0.015);
-    float a2 = alpha * alpha;
-    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
-    float D = min(a2 / max(PI * d * d, 1e-5), 256.0);
+    float noH = saturate(NdotH);
+    float projectedAlpha = alpha * noH;
+    // Evaluate the positive terms separately to retain precision at the highlight peak.
+    float denominator = (1.0 - noH) * (1.0 + noH) + projectedAlpha * projectedAlpha;
+    float ratio = alpha / denominator;
+    float D = ratio * ratio * INV_PI;
     return D * visSmithGGX(NdotV, NdotL, alpha);
 }
 

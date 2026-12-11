@@ -22,6 +22,16 @@ The host shader pack must provide:
 
 Hosts define `VOXEL_SCENE_ACTIVE` when terrain capture is needed and `VOXEL_EMITTER_LIST` when they also maintain the PT emitter list. Hosts still own buffer allocation and pass scheduling.
 
+Both packs instantiate `lib/VoxelRayTraversal.glsl` for voxel reflections. The host supplies the function name through `VOXEL_TRACE_FUNCTION` and, when terrain group culling is enabled, its cell bounds through `VOXEL_TRACE_CELL_BOUNDS(cell, slot)`. The FX traversal handles voxel stepping, cube and triangle hits, cutouts, and transmission.
+
+`lib/VoxelTraceHit.glsl` resolves the winning material and shades the hit with the direct and bounce lighting supplied by the host. Both terrain water fragment passes use `lib/TranslucentVoxelTrace.glsl` to resolve shading data from a 24-byte full-precision hit record. They define `LUMI_READONLY_REFLECTION_GEOMETRY` before including host resources. `lib/VoxelSceneAccess.glsl` supplies the access qualifier for both hosts' geometry buffers.
+
+`lib/WaterSurface.glsl` supplies wave sampling, boundary optics, and sky reflections to both packs. `lib/AirSideWaterSurface.glsl` shades above-water surfaces using the host's `traceAirSideWaterReflection` function. The host selects the SSR and voxel fallback order and provides the incoming radiance. Luminuet shades reflection hits with raster lighting and LPV. Lumithos uses its radiance cache and configured bounce count.
+
+Luminuet also passes a `lib/VoxelReflectionRecord.glsl` record from opaque traversal to a later shading pass. Lumithos uses `VOXEL_TRACE_KEEP_HIT_SAMPLE` in its opaque path to reuse the material sample in the same pass.
+
+Both packs use `lib/ScreenReflectionTrace.glsl` for projected ray traversal and depth, plane, and normal validation. Current-frame passes use the Hi-Z depth pyramid. Passes that validate the sampled opaque hit against the previous frame define `LUMI_SSR_SAMPLE_DEPTH` around the include. The host selects the color source and the order in which SSR and voxel reflections are tried.
+
 Internal FX includes use `/fx/...` paths. The host's dimension-entry generator selects host passes over same-named FX passes when writing the Iris entry points.
 
 ## License

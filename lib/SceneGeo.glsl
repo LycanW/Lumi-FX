@@ -75,14 +75,18 @@ uint packFaceDesc(uvec2 tileCoord, uint sizeExp, uint uvTransform, bool isTinted
          | 0x80000000u;
 }
 
+void decodeFaceMaterial(uint desc, out bool isTinted, out bool isTranslucent, out float emissive) {
+    isTinted        = ((desc >> 25u) & 1u) != 0u;
+    isTranslucent   = ((desc >> 26u) & 1u) != 0u;
+    emissive        = float((desc >> 27u) & 15u) * (1.0 / 15.0);
+}
+
 // Decode Track 1 face descriptor into exact atlas UV + material metadata.
 vec2 decodeFaceAtlasUV(uint desc, uint faceIdx, vec3 localPos, vec2 invAtlasSize, out bool isTinted, out bool isTranslucent, out float emissive) {
     uvec2 tileCoord = uvec2(desc & 511u, (desc >> 9u) & 511u);
     uint  sizeExp   = (desc >> 18u) & 15u;
     uint  uvXform   = (desc >> 22u) & 7u;
-    isTinted        = ((desc >> 25u) & 1u) != 0u;
-    isTranslucent   = ((desc >> 26u) & 1u) != 0u;
-    emissive        = float((desc >> 27u) & 15u) * (1.0 / 15.0);
+    decodeFaceMaterial(desc, isTinted, isTranslucent, emissive);
 
     vec2 st = saturate(faceLocalST(faceIdx, localPos));
     bool swapUV = (uvXform & 4u) != 0u;
@@ -121,13 +125,11 @@ ScenePrim packScenePrim(vec3 p0, vec3 e1, vec3 e2, vec2 uv0, vec2 uv1, vec2 uv2,
     pr.geo.y  = packSnorm2x16(clamp(vec2(p0.z, e1.x) * 0.5, -1.0, 1.0));
     pr.geo.z  = packSnorm2x16(clamp(e1.yz * 0.5, -1.0, 1.0));
     pr.geo.w  = packSnorm2x16(clamp(e2.xy * 0.5, -1.0, 1.0));
-    pr.uv.x   = packSnorm2x16(clamp(vec2(e2.z * 0.5, 0.0), -1.0, 1.0));
-    pr.uv.y   = packUnorm2x16(saturate(uv0));
-    pr.uv.z   = packUnorm2x16(saturate(uv1));
-    pr.uv.w   = packUnorm2x16(saturate(uv2));
-    uint rgb  = packUnorm4x8(vec4(saturate(tintSrgb), 0.0)) & 0x00ffffffu;
-    // prepare4 may replace the duplicate next link and its bounds for reflection traversal.
-    pr.meta   = uvec4(nextIdx, rgb | ((emissive4 & 15u) << 24u) | (uint(isTranslucent) << 28u) | (uint(isWater) << 29u), nextIdx, 0u);
+    uint packedZ = packSnorm2x16(clamp(vec2(e2.z * 0.5, 0.0), -1.0, 1.0));
+    pr.traversal = uvec4(packedZ, nextIdx, nextIdx, 0u);
+    uint rgb = packUnorm4x8(vec4(saturate(tintSrgb), 0.0)) & 0x00ffffffu;
+    uint flags = rgb | ((emissive4 & 15u) << 24u) | (uint(isTranslucent) << 28u) | (uint(isWater) << 29u);
+    pr.material = uvec4(packUnorm2x16(saturate(uv0)), packUnorm2x16(saturate(uv1)), packUnorm2x16(saturate(uv2)), flags);
     return pr;
 }
 
@@ -136,50 +138,74 @@ void unpackScenePrim(ScenePrim pr, out vec3 p0, out vec3 e1, out vec3 e2, out ve
     vec2 g1 = unpackSnorm2x16(pr.geo.y) * 2.0;
     vec2 g2 = unpackSnorm2x16(pr.geo.z) * 2.0;
     vec2 g3 = unpackSnorm2x16(pr.geo.w) * 2.0;
-    vec2 g4 = unpackSnorm2x16(pr.uv.x)  * 2.0;
+    vec2 g4 = unpackSnorm2x16(pr.traversal.x)  * 2.0;
 
     p0  = vec3(g0.x, g0.y, g1.x);
     e1  = vec3(g1.y, g2.x, g2.y);
     e2  = vec3(g3.x, g3.y, g4.x);
-    uv0 = unpackUnorm2x16(pr.uv.y);
-    uv1 = unpackUnorm2x16(pr.uv.z);
-    uv2 = unpackUnorm2x16(pr.uv.w);
+    uv0 = unpackUnorm2x16(pr.material.x);
+    uv1 = unpackUnorm2x16(pr.material.y);
+    uv2 = unpackUnorm2x16(pr.material.z);
 
-    nextIdx       = pr.meta.x;
-    tintSrgb      = unpackUnorm4x8(pr.meta.y).rgb;
-    emissive      = float((pr.meta.y >> 24u) & 15u) * (1.0 / 15.0);
-    isTranslucent = ((pr.meta.y >> 28u) & 1u) != 0u;
+    nextIdx       = pr.traversal.y;
+    tintSrgb      = unpackUnorm4x8(pr.material.w).rgb;
+    emissive      = float((pr.material.w >> 24u) & 15u) * (1.0 / 15.0);
+    isTranslucent = ((pr.material.w >> 28u) & 1u) != 0u;
 }
 
-// Lazy Track-2 unpack: load ONLY 24B geometry + next pointer for Möller–Trumbore test (~98% miss!),
-// deferring UV/tint/material decode until an actual hit occurs!
-void unpackScenePrimGeo(uint idx, out vec3 p0, out vec3 e1, out vec3 e2, out uint nextIdx) {
-    uvec4 geo = primPool.prims[idx].geo;
-    uint uvx  = primPool.prims[idx].uv.x;
-    nextIdx   = primPool.prims[idx].meta.x;
+// Decode triangle geometry without reading UVs or material flags.
+void unpackScenePrimGeo(uvec4 geo, uint packedEdgeZ, out vec3 p0, out vec3 e1, out vec3 e2) {
 
     vec2 g0 = unpackSnorm2x16(geo.x) * 2.0;
     vec2 g1 = unpackSnorm2x16(geo.y) * 2.0;
     vec2 g2 = unpackSnorm2x16(geo.z) * 2.0;
     vec2 g3 = unpackSnorm2x16(geo.w) * 2.0;
-    vec2 g4 = unpackSnorm2x16(uvx)   * 2.0;
+    vec2 g4 = unpackSnorm2x16(packedEdgeZ)   * 2.0;
 
     p0 = vec3(g0.x, g0.y, g1.x);
     e1 = vec3(g1.y, g2.x, g2.y);
     e2 = vec3(g3.x, g3.y, g4.x);
 }
 
-void unpackScenePrimShade(uint idx, out vec2 uv0, out vec2 uv1, out vec2 uv2, out vec3 tintSrgb, out float emissive, out bool isTranslucent, out bool isWater) {
-    uvec4 uvw = primPool.prims[idx].uv;
-    uint metaY = primPool.prims[idx].meta.y;
+void unpackScenePrimGeo(uint idx, out vec3 p0, out vec3 e1, out vec3 e2, out uint nextIdx) {
+    uvec4 geo = primPool.geometry[idx].geo;
+    uvec2 encoded = primPool.geometry[idx].traversal.xy;
+    nextIdx = encoded.y;
+    unpackScenePrimGeo(geo, encoded.x, p0, e1, e2);
+}
 
-    uv0 = unpackUnorm2x16(uvw.y);
-    uv1 = unpackUnorm2x16(uvw.z);
-    uv2 = unpackUnorm2x16(uvw.w);
+float unpackScenePrimEmission(uint material) {
+    return float((material >> 24u) & 15u) * (1.0 / 15.0);
+}
+
+uvec4 readScenePrimMaterial(uint primitive) {
+        return primPool.materials[primitive];
+}
+
+#ifdef ENTITY_REFLECTIONS_ENABLED
+uint readScenePrimTexturePatch(uint primitive) {
+        return primPool.geometry[primitive].traversal.w;
+}
+#endif
+
+#ifdef ENTITY_REFLECTION_HISTORY
+uint readScenePrimPose(uint primitive) {
+        return primPool.geometry[primitive].traversal.z;
+}
+#endif
+
+uint unpackScenePrimShade(uint idx, out vec2 uv0, out vec2 uv1, out vec2 uv2, out vec3 tintSrgb, out float emissive, out bool isTranslucent, out bool isWater) {
+    uvec4 material = primPool.materials[idx];
+    uint metaY = material.w;
+
+    uv0 = unpackUnorm2x16(material.x);
+    uv1 = unpackUnorm2x16(material.y);
+    uv2 = unpackUnorm2x16(material.z);
     tintSrgb      = unpackUnorm4x8(metaY).rgb;
-    emissive      = float((metaY >> 24u) & 15u) * (1.0 / 15.0);
+    emissive      = unpackScenePrimEmission(metaY);
     isTranslucent = ((metaY >> 28u) & 1u) != 0u;
     isWater       = ((metaY >> 29u) & 1u) != 0u;
+    return metaY;
 }
 
 #endif

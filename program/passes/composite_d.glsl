@@ -85,9 +85,31 @@ float GetUpsampleLanczosWeight(vec2 fSrcSampleOffset, float fKernelWeight) {
     return fsr3Lanczos2ApproxSq(dot(biased, biased));
 }
 
+#ifdef LUMI_FSR_NATIVE_AA
+shared vec2 nativeAaTapWeights[9];
+
+void prepareNativeAaWeights(vec2 jitterPx) {
+    if (gl_LocalInvocationIndex < 9u) {
+        int tap = int(gl_LocalInvocationIndex);
+        ivec2 offset = ivec2(tap % 3, tap / 3) - 1;
+        if (jitterPx.x < 0.0) offset.x = -offset.x;
+        if (jitterPx.y < 0.0) offset.y = -offset.y;
+        vec2 sampleOffset = vec2(offset) - jitterPx;
+        nativeAaTapWeights[tap] = vec2(GetUpsampleLanczosWeight(sampleOffset, 1.0),
+                                      exp(-2.3 * dot(sampleOffset, sampleOffset)));
+    }
+    barrier();
+}
+#endif
+
 // Official AMD FSR 3.1.4 ComputeUpsampledColorAndWeight (ffx_fsr3upscaler_upsample.h).
 void ComputeUpsampledColorAndWeight(AccumulationPassCommonParams params, inout AccumulationPassData data,
                                     vec2 downscaleFactor, ivec2 rRes, vec2 jitterPx, float exposure) {
+    #ifdef LUMI_FSR_NATIVE_AA
+        ivec2 iSrcInputPos = params.iPxHrPos;
+        bool bFlipRow = jitterPx.y < 0.0;
+        bool bFlipCol = jitterPx.x < 0.0;
+    #else
     vec2 fDstOutputPos     = vec2(params.iPxHrPos) + 0.5;
     vec2 fSrcOutputPos     = fDstOutputPos * downscaleFactor;
     ivec2 iSrcInputPos     = ivec2(floor(fSrcOutputPos));
@@ -96,11 +118,13 @@ void ComputeUpsampledColorAndWeight(AccumulationPassCommonParams params, inout A
 
     bool bFlipRow = fSrcUnjitteredPos.y > fSrcOutputPos.y;
     bool bFlipCol = fSrcUnjitteredPos.x > fSrcOutputPos.x;
+    #endif
     ivec2 offsetTL = ivec2(bFlipCol ? -2 : -1, bFlipRow ? -2 : -1);
     vec2 fOffsetTL = vec2(offsetTL);
 
     bool bIsInitialSample = (params.fAccumulation == 0.0) || params.bIsNewSample;
 
+    #ifndef LUMI_FSR_NATIVE_AA
     float fKernelBiasMax = ComputeMaxKernelWeight(downscaleFactor);
     float fKernelBiasMin = max(1.0, (1.0 + fKernelBiasMax) * 0.3);
     float fKernelBiasWeight = min(1.0 - params.fDisocclusion * 0.5,
@@ -109,14 +133,21 @@ void ComputeUpsampledColorAndWeight(AccumulationPassCommonParams params, inout A
     float fKernelBias = mix(fKernelBiasMin, fKernelBiasMax, fKernelBiasWeight);
 
     const float fRectificationCurveBias = -2.3;
+    #endif
     ivec2 maxR = rRes - 1;
     bool hasInitial = false;
 
     for (int row = 0; row < 3; ++row) {
         for (int col = 0; col < 3; ++col) {
             ivec2 sampleColRow = ivec2(bFlipCol ? (3 - col) : col, bFlipRow ? (3 - row) : row);
-            vec2 fOffset = fOffsetTL + vec2(sampleColRow);
-            vec2 fSrcSampleOffset = fBaseSampleOffset + fOffset;
+            #ifdef LUMI_FSR_NATIVE_AA
+                vec2 weights = nativeAaTapWeights[row * 3 + col];
+            #else
+                vec2 fOffset = fOffsetTL + vec2(sampleColRow);
+                vec2 fSrcSampleOffset = fBaseSampleOffset + fOffset;
+                vec2 weights = vec2(GetUpsampleLanczosWeight(fSrcSampleOffset, fKernelBias),
+                                    exp(fRectificationCurveBias * dot(fSrcSampleOffset, fSrcSampleOffset)));
+            #endif
 
             ivec2 iSrcSamplePos = iSrcInputPos + offsetTL + sampleColRow;
             ivec2 iSampleCoord = clamp(iSrcSamplePos, ivec2(0), maxR);
@@ -131,13 +162,12 @@ void ComputeUpsampledColorAndWeight(AccumulationPassCommonParams params, inout A
             float fOnScreenFactor = float(fsr3IsOnScreen(iSrcSamplePos, rRes));
 
             if (!bIsInitialSample) {
-                float fSampleWeight = fOnScreenFactor * GetUpsampleLanczosWeight(fSrcSampleOffset, fKernelBias);
+                float fSampleWeight = fOnScreenFactor * weights.x;
                 data.fUpsampledColor += sampleYcc * fSampleWeight;
                 data.fUpsampledWeight += fSampleWeight;
             }
 
-            float fSrcSampleOffsetSq = dot(fSrcSampleOffset, fSrcSampleOffset);
-            float fBoxSampleWeight = exp(fRectificationCurveBias * fSrcSampleOffsetSq) * fOnScreenFactor;
+            float fBoxSampleWeight = weights.y * fOnScreenFactor;
             RectificationBoxAddSample(!hasInitial, data.clippingBox, sampleYcc, fBoxSampleWeight);
             hasInitial = true;
         }
@@ -268,6 +298,10 @@ vec3 spatialUpscale(ivec2 renderBase, vec2 renderCenter, ivec2 rRes, bool handOn
 }
 
 void main() {
+    vec2 jitterPx = getTaaJitterPx(frameCounter);
+    #ifdef LUMI_FSR_NATIVE_AA
+        prepareNativeAaWeights(jitterPx);
+    #endif
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     ivec2 dRes = displayRes();
     if (any(greaterThanEqual(px, dRes))) return;
@@ -312,7 +346,6 @@ void main() {
     }
 
     float exposure = fsr3Exposure(exposureTex);
-    vec2 jitterPx = getTaaJitterPx(frameCounter);
 
     AccumulationPassCommonParams params;
     params.iPxHrPos = px;
@@ -347,7 +380,20 @@ void main() {
 
     if (params.bIsExistingSample && !params.bIsNewSample) {
         bool validTap = true;
-        vec4 history = fsr3FetchHistoryBicubic(taaHistTex, params.fReprojectedHrUv, dRes, prevHistOff, validTap);
+        vec4 history;
+        #ifdef LUMI_FSR_NATIVE_AA
+            // At an integer reprojection only the center Lanczos coefficient is nonzero.
+            bool integerReprojection = all(equal(params.fMotionVector, vec2(0.0)));
+            if (integerReprojection) {
+                history = texelFetch(taaHistTex, px + prevHistOff, 0);
+                integerReprojection = history.a >= FSR3_HAND_HISTORY_SENTINEL
+                    && !any(isnan(history)) && !any(isinf(history));
+            }
+            if (!integerReprojection)
+        #endif
+        {
+            history = fsr3FetchHistoryBicubic(taaHistTex, params.fReprojectedHrUv, dRes, prevHistOff, validTap);
+        }
         if (validTap) {
             data.fHistoryColor = rgbToYCoCg(min(max(history.rgb, vec3(0.0)) * exposure, vec3(1e20)));
             data.fLock = max(history.a, 0.0);

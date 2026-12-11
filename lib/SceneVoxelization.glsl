@@ -221,11 +221,11 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (pIdx >= terrainPrimitiveCapacity()) return;
 
                 uint prevHead = atomicExchange(surfacePool.surfaces[slot].primHead, pIdx);
-                primPool.prims[pIdx] = packScenePrim(
+                writeScenePrimitive(pIdx, packScenePrim(
                     local0, e1, e2,
                     vTexCoord[0], vTexCoord[1], vTexCoord[2],
                     avgColor, emissive4, isTranslucent, isWater, prevHead
-                );
+                ));
             }
         }
     }

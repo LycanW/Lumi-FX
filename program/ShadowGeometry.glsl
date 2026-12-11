@@ -128,12 +128,12 @@ bool registerEntityTriangle(ivec3 cell, uint slot, vec3 local0, vec3 e1, vec3 e2
     uint index = entityBase + localIndex;
     uint next = atomicExchange(ENTITY_HEAD(slot), index);
     ScenePrim prim = packScenePrim(local0, e1, e2, uv[0], uv[1], uv[2], tint, sky, false, false, next);
-    if (hasCutout) prim.meta.y |= 1u << 30u;
+    if (hasCutout) prim.material.w |= 1u << 30u;
     #ifdef ENTITY_REFLECTION_HISTORY
-        prim.meta.z = pose; // This field holds the group traversal link on terrain.
+        prim.traversal.z = pose; // This field holds the group traversal link on terrain.
     #endif
-    prim.meta.w = texturePatch;
-    primPool.prims[index] = prim;
+    prim.traversal.w = texturePatch;
+    writeScenePrimitive(index, prim);
 
     // Record each occupied cell once for both traversal and next frame's clear.
     if (next == PRIM_END) {

@@ -2,31 +2,34 @@
 #define LIB_VOXEL_PRIMITIVE_BOUNDS_GLSL
 
 #include "/fx/lib/SceneGeo.glsl"
+#include "/fx/lib/VoxelTraceBounds.glsl"
 
-void buildVoxelPrimitiveBounds(ivec3 voxel) {
-    if (!cellHasTerrain(texelFetch(voxelGridTex, voxel, 0).r)) return;
+// Write skip links for complete groups and enclose the entire traced prefix, including a partial last group.
+uvec2 buildVoxelPrimitiveBounds(inout uint next) {
+    if (next == PRIM_END) return uvec2(0u);
 
-    uint next = surfacePool.surfaces[voxelLinearIndex(voxel)].primHead & PRIM_END;
+    vec3 cellLow = vec3(4.0);
+    vec3 cellHigh = vec3(-4.0);
     for (int rank = 0; rank < TERRAIN_TRACE_MAX_PRIMITIVES && next != PRIM_END; rank += TERRAIN_TRACE_GROUP_SIZE) {
         uint first = next;
         vec3 low = vec3(4.0);
         vec3 high = vec3(-4.0);
-        for (int member = 0; member < TERRAIN_TRACE_GROUP_SIZE; ++member) {
-            if (next == PRIM_END) return;
-            vec3 p, e1, e2;
-            uint current = next;
-            unpackScenePrimGeo(current, p, e1, e2, next);
-            low = min(low, min(p, min(p + e1, p + e2)));
-            high = max(high, max(p, max(p + e1, p + e2)));
+        int member = 0;
+        for (; member < TERRAIN_TRACE_GROUP_SIZE && next != PRIM_END; ++member) {
+            vec3 p0, e1, e2;
+                uint current = next;
+                unpackScenePrimGeo(current, p0, e1, e2, next);
+            low = min(low, min(p0, min(p0 + e1, p0 + e2)));
+            high = max(high, max(p0, max(p0 + e1, p0 + e2)));
         }
-        if (any(lessThan(low, vec3(-2.0))) || any(greaterThan(high, vec3(2.0)))) continue;
-        // Store outward-rounded bounds and the link beyond this group in the existing terrain metadata.
-        uvec3 lo = uvec3(floor((low + 2.0) * 31.0));
-        uvec3 hi = uvec3(ceil((high + 2.0) * 31.0));
-        uint upper = ((hi.y >> 4u) | (hi.z << 3u)) << 21u;
-        primPool.prims[first].meta.z = 0x80000000u | upper | next;
-        primPool.prims[first].meta.w = lo.x | (lo.y << 7u) | (lo.z << 14u) | (hi.x << 21u) | (hi.y << 28u);
+        if (member == TERRAIN_TRACE_GROUP_SIZE) {
+            uvec2 groupBounds = packVoxelPrimitiveBounds(low, high);
+            if (groupBounds.x != 0u) primPool.geometry[first].traversal.zw = groupBounds | uvec2(next, 0u);
+        }
+        cellLow = min(cellLow, low);
+        cellHigh = max(cellHigh, high);
     }
+    return packVoxelPrimitiveBounds(cellLow, cellHigh);
 }
 
 #endif
