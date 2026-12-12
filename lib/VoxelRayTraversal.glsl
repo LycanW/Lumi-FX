@@ -179,11 +179,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         // The split layout keeps the next link and group bounds in one header.
                         #ifdef LUMI_OPAQUE_TERRAIN_TRACE
                             // Geometry and traversal data share one 32-byte record.
-                            ScenePrimGeometry primitive = primPool.geometry[curIdx];
-                            uvec4 traversal = primitive.traversal;
-                        #else
-                            uvec4 traversal = primPool.geometry[curIdx].traversal;
+                            uvec4 geo = PRIM_GEO(curIdx);
                         #endif
+                        uvec4 traversal = PRIM_TRAVERSAL(curIdx);
                         #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
                             bool entity = curIdx >= terrainPrimitiveCapacity();
                         #endif
@@ -225,9 +223,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         vec3 p0, e1, e2;
                         primIdx = traversal.y;
                         #ifdef LUMI_OPAQUE_TERRAIN_TRACE
-                            unpackScenePrimGeo(primitive.geo, traversal.x, p0, e1, e2);
+                            unpackScenePrimGeo(geo, traversal.x, p0, e1, e2);
                         #else
-                            unpackScenePrimGeo(primPool.geometry[curIdx].geo, traversal.x, p0, e1, e2);
+                            unpackScenePrimGeo(PRIM_GEO(curIdx), traversal.x, p0, e1, e2);
                         #endif
 
                         vec3 pvec = cross(safeDir, e2);
@@ -414,8 +412,12 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
 
         tCur = max(tCur, tNext);
         vec3 nextPos = vOrigin + safeDir * tCur;
-        ivec3 nextCoord = clamp(ivec3(floor(nextPos)), nodeMin, nodeMin + ivec3(nodeSize - 1));
-        vCoord = mix(nextCoord, nodeExit + stepPos - 1, bvec3(crossX, crossY, !crossX && !crossY));
+        // Step outside only on the crossed axis. GLSL 4.30 lacks integer mix.
+        vCoord = clamp(ivec3(floor(nextPos)), nodeMin, nodeMin + ivec3(nodeSize - 1));
+        ivec3 outside = nodeExit + stepPos - 1;
+        if (crossX) vCoord.x = outside.x;
+        else if (crossY) vCoord.y = outside.y;
+        else vCoord.z = outside.z;
     }
 
     #ifdef LUMI_VGR_RECORD_TRACE

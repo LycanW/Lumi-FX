@@ -24,7 +24,7 @@ uvec2 buildVoxelPrimitiveBounds(inout uint next) {
         }
         if (member == TERRAIN_TRACE_GROUP_SIZE) {
             uvec2 groupBounds = packVoxelPrimitiveBounds(low, high);
-            if (groupBounds.x != 0u) primPool.geometry[first].traversal.zw = groupBounds | uvec2(next, 0u);
+            if (groupBounds.x != 0u) PRIM_TRAVERSAL(first).zw = groupBounds | uvec2(next, 0u);
         }
         cellLow = min(cellLow, low);
         cellHigh = max(cellHigh, high);

@@ -8,34 +8,35 @@ struct ScenePrim {
     uvec4 material;  // Packed UVs followed by tint, emission and flags.
 };
 
-// Keep traversal records contiguous so VGR can fetch geometry before reading material data.
-struct ScenePrimGeometry {
-    uvec4 geo;
-    uvec4 traversal;
-};
-
 layout(std430, binding = 1) REFLECTION_GEOMETRY_ACCESS buffer PrimPoolBuffer {
     uint primCount;
     uint entityPrimCount;
     uint pad1;
     uint pad2;
-    ScenePrimGeometry geometry[PRIM_END];
-    uvec4 materials[];
+    uvec4 records[];
 } primPool;
 
+// Keep the std430 split layout without a multi-million-element fixed struct
+// array, which makes Intel OpenGL link every program extremely slowly.
+const uint PRIM_MATERIAL_BASE = 2u * PRIM_END;
+#define PRIM_GEO(i)       primPool.records[2u * (i)]
+#define PRIM_TRAVERSAL(i) primPool.records[2u * (i) + 1u]
+#define PRIM_MATERIAL(i)  primPool.records[PRIM_MATERIAL_BASE + (i)]
+
 uint primitiveCapacity() {
-    return min(uint(primPool.materials.length()), PRIM_END);
+    int available = primPool.records.length() - int(PRIM_MATERIAL_BASE);
+    return uint(clamp(available, 0, int(PRIM_END)));
 }
 
 ScenePrim readScenePrimitive(uint index) {
-    ScenePrimGeometry geometry = primPool.geometry[index];
-    return ScenePrim(geometry.geo, geometry.traversal, primPool.materials[index]);
+    return ScenePrim(PRIM_GEO(index), PRIM_TRAVERSAL(index), PRIM_MATERIAL(index));
 }
 
 #ifndef LUMI_READONLY_REFLECTION_GEOMETRY
 void writeScenePrimitive(uint index, ScenePrim primitive) {
-    primPool.geometry[index] = ScenePrimGeometry(primitive.geo, primitive.traversal);
-    primPool.materials[index] = primitive.material;
+    PRIM_GEO(index) = primitive.geo;
+    PRIM_TRAVERSAL(index) = primitive.traversal;
+    PRIM_MATERIAL(index) = primitive.material;
 }
 #endif
 

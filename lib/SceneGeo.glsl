@@ -168,8 +168,8 @@ void unpackScenePrimGeo(uvec4 geo, uint packedEdgeZ, out vec3 p0, out vec3 e1, o
 }
 
 void unpackScenePrimGeo(uint idx, out vec3 p0, out vec3 e1, out vec3 e2, out uint nextIdx) {
-    uvec4 geo = primPool.geometry[idx].geo;
-    uvec2 encoded = primPool.geometry[idx].traversal.xy;
+    uvec4 geo = PRIM_GEO(idx);
+    uvec2 encoded = PRIM_TRAVERSAL(idx).xy;
     nextIdx = encoded.y;
     unpackScenePrimGeo(geo, encoded.x, p0, e1, e2);
 }
@@ -179,23 +179,23 @@ float unpackScenePrimEmission(uint material) {
 }
 
 uvec4 readScenePrimMaterial(uint primitive) {
-        return primPool.materials[primitive];
+    return PRIM_MATERIAL(primitive);
 }
 
 #ifdef ENTITY_REFLECTIONS_ENABLED
 uint readScenePrimTexturePatch(uint primitive) {
-        return primPool.geometry[primitive].traversal.w;
+    return PRIM_TRAVERSAL(primitive).w;
 }
 #endif
 
 #ifdef ENTITY_REFLECTION_HISTORY
 uint readScenePrimPose(uint primitive) {
-        return primPool.geometry[primitive].traversal.z;
+    return PRIM_TRAVERSAL(primitive).z;
 }
 #endif
 
 uint unpackScenePrimShade(uint idx, out vec2 uv0, out vec2 uv1, out vec2 uv2, out vec3 tintSrgb, out float emissive, out bool isTranslucent, out bool isWater) {
-    uvec4 material = primPool.materials[idx];
+    uvec4 material = PRIM_MATERIAL(idx);
     uint metaY = material.w;
 
     uv0 = unpackUnorm2x16(material.x);
