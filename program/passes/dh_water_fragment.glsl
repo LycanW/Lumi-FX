@@ -44,6 +44,8 @@ void main() {
         N = waterSurfaceNormal(waveSurface, geoNormal, -eyeRay, waveDetail);
         bool traceWaterRays = inside;
         float F = 0.0;
+        vec3 unresolved = vec3(0.0);
+        vec3 reflected = vec3(0.0);
         WaterMedium insideMedium;
         if (inside) {
             insideMedium = cameraWaterMedium();
@@ -60,15 +62,14 @@ void main() {
             }
             waterLookingIn(lodWorldPos, eyeRay, path, waterMedium(surfaceColor, lodLight.y), T, L);
             F = fresnelSchlick(vec3(0.02), saturate(dot(N, -eyeRay))).r;
-            T *= 1.0 - F;
-            L *= 1.0 - F;
             #ifdef SPECULAR_REFLECTIONS
                 traceWaterRays = true;
             #else
-                L += F * evalSky(geoNormal, false) * (0.15 + 0.85 * lodLight.y);
+                unresolved = vec3(1.0 - reflectionSkyVisibility(lodLight.y));
+                reflected = F * ambientReflectionSky(geoNormal, lodLight.y);
                 #ifdef LUMITHOS_OVERWORLD
                     if (dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
-                        L += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
+                        reflected += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);
                 #endif
             #endif
         }
@@ -101,7 +102,8 @@ void main() {
                 if (weight < 1.0) {
                     vec3 local = submergedRay
                         ? immersedRayColor(vec3(0.0), lodWorldPos, dir, deepWaterDistance, insideMedium)
-                        : waterReflectionSky(dir);
+                        : translucentReflectionSky(dir, true, reflectionSkyVisibility(lodLight.y),
+                            vec3(1.0), weight, unresolved);
                     rayCol = mix(local, screenCol, weight);
                 }
                 boundary = (i == 0) ? rayCol : mix(rayCol, boundary, F);
@@ -114,9 +116,10 @@ void main() {
                 L = boundary * wT + wL;
                 T = vec3(0.0);
             } else {
-                L += F * clamp(boundary, vec3(0.0), vec3(32.0));
+                reflected = F * clamp(boundary, vec3(0.0), vec3(32.0));
             }
         }
+        if (!inside) composeWaterReflection(T, L, vec3(F), reflected, unresolved, rasterBlockLighting(lodLight.x));
     } else {
         float coverage = saturate(lodColor.a);
         T = (1.0 - coverage) * evalGlassTransmittance(surfaceColor, coverage);

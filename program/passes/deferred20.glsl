@@ -56,7 +56,7 @@ void main() {
         bool inside = isEyeInWater == 1;
         N = waterSurfaceNormal(lodWorldPos, geoNormal, -eyeRay, waveDetail);
         if (inside) {
-            L = waterLookingOut(lodWorldPos, view, eyeRay, N, geoNormal);
+            L = waterLookingOut(lodWorldPos, view, eyeRay, N, geoNormal, lodLight.y);
             T = vec3(0.0);
         } else {
             float path = -1.0;
@@ -70,8 +70,7 @@ void main() {
             }
             waterLookingIn(lodWorldPos, eyeRay, path, waterMedium(surfaceColor, lodLight.y), T, L);
             float F = fresnelSchlick(vec3(0.02), saturate(dot(N, -eyeRay))).r;
-            T *= 1.0 - F;
-            L *= 1.0 - F;
+            vec3 unresolved = vec3(0.0);
             #ifdef SPECULAR_REFLECTIONS
                 vec3 R = reflect(eyeRay, N), incoming = vec3(0.0);
                 float weight = 0.0;
@@ -79,11 +78,17 @@ void main() {
                     weight = traceTranslucentSSR(view + mat3(gbufferModelView) * geoNormal * 0.04,
                         mat3(gbufferModelView) * R, incoming);
                 #endif
-                if (weight < 1.0) incoming = mix(waterReflectionSky(R), incoming, weight);
-                L += F * clamp(incoming, vec3(0.0), vec3(32.0));
+                if (weight < 1.0) {
+                    vec3 sky = translucentReflectionSky(R, true, reflectionSkyVisibility(lodLight.y),
+                        vec3(1.0), weight, unresolved);
+                    incoming = mix(sky, incoming, weight);
+                }
+                incoming = clamp(incoming, vec3(0.0), vec3(32.0));
             #else
-                L += F * evalSky(geoNormal, false) * (0.15 + 0.85 * lodLight.y);
+                unresolved = vec3(1.0 - reflectionSkyVisibility(lodLight.y));
+                vec3 incoming = ambientReflectionSky(geoNormal, lodLight.y);
             #endif
+            composeWaterReflection(T, L, vec3(F), F * incoming, unresolved, rasterBlockLighting(lodLight.x));
             #if !defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
                 if (dot(geoNormal, lightDir) > 0.0 && dot(N, lightDir) > 0.0)
                     L += direct * vis * translucentSunGlint(N, -eyeRay, lightDir, vec3(0.02), 0.018, true);

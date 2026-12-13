@@ -74,7 +74,8 @@ void main() {
             float roughness, f0Raw;
             bool isHand;
             readGBufferSpecMask(px, roughness, f0Raw, isHand);
-            if (!isHand && roughness < 0.25 && hasSpecularTrace(roughness, f0Raw, false)) {
+            if (!isHand && roughness < 0.25 && hasSpecularTrace(roughness, f0Raw, false)
+                    && reflectionSkyVisibility(readGBuffer(px).skyLight) > 0.0) {
                 vec3 geoNormal, shadeNormal;
                 readGBufferNormals(px, geoNormal, shadeNormal);
                 vec3 viewDir = -ray;

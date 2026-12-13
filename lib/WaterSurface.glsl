@@ -86,47 +86,27 @@ void waterLookingIn(vec3 pos, vec3 eyeRay, float path, WaterMedium medium, out v
     if (path < 0.0) T = vec3(0.0);
 }
 
+// Screen and voxel hits already carry real radiance, even when it is black.
+// Only the part of a miss without a visible sky can fall back to the water.
+vec3 translucentReflectionSky(vec3 dir, bool mirror, float visibility, vec3 skyThroughput,
+                              float screenWeight, out vec3 unresolved) {
+    unresolved = (1.0 - screenWeight) * (1.0 - visibility) * skyThroughput;
+    return skyThroughput * sampleReflectionSky(dir, mirror, true, visibility);
+}
+
+// The base water colour is L + T * background. Retain both terms for unresolved
+// reflections, with local irradiance filling dark, optically thick water.
+void composeWaterReflection(inout vec3 T, inout vec3 L, vec3 fresnel, vec3 reflected,
+                            vec3 unresolved, vec3 localLight) {
+    vec3 fallback = fresnel * unresolved;
+    vec3 waterColor = max(L, (1.0 - T) * localLight);
+    L = (1.0 - fresnel) * L + reflected + fallback * waterColor;
+    T *= 1.0 - fresnel + fallback;
+}
+
 vec3 immersedRayColor(vec3 color, vec3 pos, vec3 dir, float dist, WaterMedium medium) {
     vec3 T, L;
     waterSegment(pos, dir, dist, 0.0, medium, T, L);
     return color * T + L;
-}
-
-vec3 waterReflectionSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
-    vec3 screenSky = vec3(0.0);
-    float coverage = 0.0;
-    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
-        if (useMirrorCache) {
-            // Sky is at infinity. Project its direction, not the last march
-            // sample. Reuse the current sky/cloud render only on unobstructed taps.
-            vec4 clip = gbufferProjection * vec4(mat3(gbufferModelView) * dir, 0.0);
-            if (clip.w > 1e-5) {
-                vec2 uv = 0.5 + 0.5 * (clip.xy / clip.w + currentTaaJitterNdc());
-                vec2 res = screenSize();
-                vec2 pos = uv * res - 0.5;
-                ivec2 p = ivec2(floor(pos));
-                if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
-                    vec2 edge = min(pos, res - 1.0 - pos);
-                    float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
-                    vec2 f = fract(pos);
-                    for (int i = 0; i < 4; ++i) {
-                        ivec2 corner = ivec2(i & 1, i >> 1);
-                        ivec2 q = p + corner;
-                        if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
-                        vec2 w = mix(1.0 - f, f, vec2(corner));
-                        float weight = edgeFade * w.x * w.y;
-                        screenSky += weight * texelFetch(colortex5, q, 0).rgb;
-                        coverage += weight;
-                    }
-                    if (coverage >= 0.99999) return screenSky;
-                }
-            }
-        }
-    #endif
-    return screenSky + (1.0 - coverage) * evalMirrorSkyEx(dir, useMirrorCache, includeDisc);
-}
-
-vec3 waterReflectionSky(vec3 dir) {
-    return waterReflectionSkyEx(dir, true, true);
 }
 #endif

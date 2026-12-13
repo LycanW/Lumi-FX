@@ -494,6 +494,17 @@ vec3 evalSky(vec3 dir, bool includeDisc) {
     return sky;
 }
 
+// A ray leaving the screen or voxel grid has unknown visibility beyond it.
+// Use the lightmap at the reflecting surface, independent of camera and block light.
+float reflectionSkyVisibility(float skyLight) {
+    #ifdef LUMITHOS_OVERWORLD
+        return smoothstep(0.70, 0.98, skyLight);
+    #else
+        // Other dimensions have their own environment and no Overworld skylight.
+        return 1.0;
+    #endif
+}
+
 // Primary sky pixels have an explicit angular footprint; no ddx/ddy is needed
 // in compute passes. Secondary/diffuse callers retain the shared evalSky API.
 vec3 evalVisibleSky(vec3 dir, float angularFootprint) {
