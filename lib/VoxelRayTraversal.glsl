@@ -98,10 +98,31 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
     }
     #endif
 
+    #ifdef VOXEL_TRACE_REGROUP
+    // Let lanes cross different runs of empty space before doing geometry work.
+    // The origin and every jump still consume the original step budget.
+    int stepIdx = -1;
+    uint cell = 0u;
+    for (;;) {
+        for (;;) {
+            if (stepIdx >= 0) {
+                advanceVoxelRay(vOrigin, traceDir, invDir, stepPos, cell, vCoord, tCur, entryFace);
+                #ifdef VOXEL_TRACE_VISIBILITY
+                    if (tCur >= targetDist) return throughput;
+                #endif
+            }
+            ++stepIdx;
+            if (stepIdx >= maxSteps || !inVoxelBounds(vCoord)) break;
+            cell = texelFetch(voxelGridTex, vCoord, 0).r;
+            if ((cell & (CELL_TERRAIN | CELL_ENTITY)) != 0u) break;
+        }
+        if (stepIdx >= maxSteps || !inVoxelBounds(vCoord)) break;
+    #else
     for (int stepIdx = 0; stepIdx < maxSteps; ++stepIdx) {
         if (!inVoxelBounds(vCoord)) break;
 
         uint cell = texelFetch(voxelGridTex, vCoord, 0).r;
+    #endif
         #ifdef LUMI_VGR_TERRAIN_PROBE
             if ((cell & CELL_ENTITY) != 0u) {
                 needsEntityTrace = true;
@@ -190,7 +211,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     #ifdef TRACE_HIGH_PRIM_GUARD
                         const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
                     #else
-                        const int maxPrims = 48;
+                        const int maxPrims = TERRAIN_TRACE_STANDARD_PRIMITIVES;
                     #endif
                     for (int guard = 0; ; ++guard) {
                         if (guard >= maxPrims || primIdx == PRIM_END) {
@@ -438,25 +459,12 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
             }
         }
 
-        ivec3 nodeExit = voxelNodeExit(vCoord, stepPos, cell);
-        vec3 tPlane = (vec3(nodeExit) - vOrigin) * invDir;
-
-        bool crossX = tPlane.x <= tPlane.y && tPlane.x <= tPlane.z;
-        bool crossY = !crossX && tPlane.y <= tPlane.z;
-        float tNext = crossX ? tPlane.x : (crossY ? tPlane.y : tPlane.z);
-        entryFace = crossX ? stepPos.x : (crossY ? 2 + stepPos.y : 4 + stepPos.z);
-
-        tCur = max(tCur, tNext);
+        #ifndef VOXEL_TRACE_REGROUP
+        advanceVoxelRay(vOrigin, traceDir, invDir, stepPos, cell, vCoord, tCur, entryFace);
         #ifdef VOXEL_TRACE_VISIBILITY
             if (tCur >= targetDist) return throughput;
         #endif
-        vec3 nextPos = vOrigin + traceDir * tCur;
-        // Step outside only on the crossed axis. GLSL 4.30 lacks integer mix.
-        vCoord = voxelInsideNode(vCoord, stepPos, nodeExit, nextPos);
-        ivec3 outside = nodeExit + stepPos - 1;
-        if (crossX) vCoord.x = outside.x;
-        else if (crossY) vCoord.y = outside.y;
-        else vCoord.z = outside.z;
+        #endif
     }
 
     #ifdef VOXEL_TRACE_VISIBILITY

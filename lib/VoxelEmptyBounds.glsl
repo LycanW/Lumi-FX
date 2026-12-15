@@ -12,3 +12,25 @@ ivec3 voxelInsideNode(ivec3 cell, ivec3 stepPos, ivec3 nodeExit, vec3 pos) {
     ivec3 inside = nodeExit - stepPos;
     return clamp(ivec3(floor(pos)), min(cell, inside), max(cell, inside));
 }
+
+// Choose one crossed axis even at an edge or corner. All traversal schedules
+// use the same tie order, face convention and conservative AADF step.
+void advanceVoxelRay(vec3 vOrigin, vec3 traceDir, vec3 invDir, ivec3 stepPos, uint cell,
+                     inout ivec3 vCoord, inout float tCur, out int entryFace) {
+    ivec3 nodeExit = voxelNodeExit(vCoord, stepPos, cell);
+    vec3 tPlane = (vec3(nodeExit) - vOrigin) * invDir;
+
+    bool crossX = tPlane.x <= tPlane.y && tPlane.x <= tPlane.z;
+    bool crossY = !crossX && tPlane.y <= tPlane.z;
+    float tNext = crossX ? tPlane.x : (crossY ? tPlane.y : tPlane.z);
+    entryFace = crossX ? stepPos.x : (crossY ? 2 + stepPos.y : 4 + stepPos.z);
+
+    tCur = max(tCur, tNext);
+    vec3 nextPos = vOrigin + traceDir * tCur;
+    // Step outside only on the crossed axis. GLSL 4.30 lacks integer mix.
+    vCoord = voxelInsideNode(vCoord, stepPos, nodeExit, nextPos);
+    ivec3 outside = nodeExit + stepPos - 1;
+    if (crossX) vCoord.x = outside.x;
+    else if (crossY) vCoord.y = outside.y;
+    else vCoord.z = outside.z;
+}
