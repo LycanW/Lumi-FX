@@ -1,7 +1,3 @@
-#ifdef VOXEL_EMITTER_LIST
-const uint EMISSIVE_VOXEL_FLAG = 0x10000000u;
-#endif
-
 void writeTintAndSky(uint slot, vec3 avgColor, float avgSky, bool isTinted, uint emissive4) {
     uint packedTint = packTintAndSky(isTinted ? avgColor : vec3(1.0), avgSky);
     if (isTinted && emissive4 == 0u) {
@@ -23,18 +19,6 @@ void writeTintAndSky(uint slot, vec3 avgColor, float avgSky, bool isTinted, uint
         atomicMax(surfacePool.surfaces[slot].tintAndSky, packedTint);
     }
 }
-
-#ifdef VOXEL_EMITTER_LIST
-void registerEmissiveVoxel(uint slot, ivec3 vCoord) {
-    // Bit 28 of tintAndSky deduplicates 1 LightList entry per emitting voxel (100% race-free!).
-    if ((atomicOr(surfacePool.surfaces[slot].tintAndSky, EMISSIVE_VOXEL_FLAG) & EMISSIVE_VOXEL_FLAG) == 0u) {
-        uint lIdx = atomicAdd(lightList.lightCount, 1u);
-        if (lIdx < MAX_SCENE_LIGHTS) {
-            lightList.lights[lIdx].posAndPower = vec4(vec3(vCoord) + 0.5, 0.0);
-        }
-    }
-}
-#endif
 
 bool triangleOverlapsVoxelGrid(vec3 p0, vec3 p1, vec3 p2, out vec3 lo, out vec3 hi) {
     lo = min(p0, min(p1, p2));

@@ -20,7 +20,7 @@ The host shader pack must provide:
 - `/lib/ShadowVertex.glsl` — host shadow vertex inputs for terrain capture
 - `/lib/SceneVoxelization.glsl` — includes the FX voxel writer after any host emitter declarations
 
-Hosts define `VOXEL_SCENE_ACTIVE` when terrain capture is needed and `VOXEL_EMITTER_LIST` when they also maintain the PT emitter list. Hosts still own buffer allocation and pass scheduling.
+Hosts define `VOXEL_SCENE_ACTIVE` when terrain capture is needed and `VOXEL_EMITTER_LIST` when they also maintain the PT emitter list. With `VOXEL_EMITTER_LIST` enabled, the host supplies `EMISSIVE_VOXEL_FLAG` and `registerEmissiveVoxel(uint slot, ivec3 voxel)` before including the writer. Hosts own buffer allocation and pass scheduling.
 
 Both packs instantiate `lib/VoxelRayTraversal.glsl` for voxel reflections. The host supplies the function name through `VOXEL_TRACE_FUNCTION` and, when terrain group culling is enabled, its cell bounds through `VOXEL_TRACE_CELL_BOUNDS(cell, slot)`. The FX traversal handles voxel stepping, cube and triangle hits, cutouts, and transmission.
 
