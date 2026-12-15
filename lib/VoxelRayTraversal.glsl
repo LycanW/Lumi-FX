@@ -93,12 +93,8 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     return makeMissHit();
                 #endif
             }
-            // Retain the entity-aware occupancy hierarchy until the ray is proven clear.
-            int shift = int((cell >> 5u) & 6u);
-        #else
-            int shift = int((cell >> (includeEntities ? 5u : 2u)) & 6u);
         #endif
-        if (shift == 0) {
+        if ((cell & (CELL_TERRAIN | CELL_ENTITY)) != 0u) {
             uint slot = voxelLinearIndex(vCoord);
 #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
             uint entityHead = includeEntities && (cell & CELL_ENTITY) != 0u ? ENTITY_HEAD(slot) : PRIM_END;
@@ -403,9 +399,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
             }
         }
 
-        int nodeSize = 1 << shift;
-        ivec3 nodeMin = (vCoord >> shift) << shift;
-        ivec3 nodeExit = nodeMin + stepPos * nodeSize;
+        ivec3 nodeExit = voxelNodeExit(vCoord, stepPos, cell);
         vec3 tPlane = (vec3(nodeExit) - vOrigin) * invDir;
 
         bool crossX = tPlane.x <= tPlane.y && tPlane.x <= tPlane.z;
@@ -416,7 +410,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
         tCur = max(tCur, tNext);
         vec3 nextPos = vOrigin + safeDir * tCur;
         // Step outside only on the crossed axis. GLSL 4.30 lacks integer mix.
-        vCoord = clamp(ivec3(floor(nextPos)), nodeMin, nodeMin + ivec3(nodeSize - 1));
+        vCoord = voxelInsideNode(vCoord, stepPos, nodeExit, nextPos);
         ivec3 outside = nodeExit + stepPos - 1;
         if (crossX) vCoord.x = outside.x;
         else if (crossY) vCoord.y = outside.y;
