@@ -22,6 +22,8 @@ The host shader pack must provide:
 
 Hosts define `VOXEL_SCENE_ACTIVE` when terrain capture is needed and `VOXEL_EMITTER_LIST` when they also maintain the PT emitter list. With `VOXEL_EMITTER_LIST` enabled, the host supplies `EMISSIVE_VOXEL_FLAG` and `registerEmissiveVoxel(uint slot, ivec3 voxel)` before including the writer. Hosts own buffer allocation and pass scheduling.
 
+Include `/fx/lib/SurfaceLighting.glsl` for `secondaryHitLighting`. Geometry-only callers can include `/fx/lib/VoxelTraceHit.glsl` directly.
+
 Both packs instantiate `lib/VoxelRayTraversal.glsl` for voxel reflections. The host supplies the function name through `VOXEL_TRACE_FUNCTION` and, when terrain group culling is enabled, its cell bounds through `VOXEL_TRACE_CELL_BOUNDS(cell, slot)`. The FX traversal handles voxel stepping, cube and triangle hits, cutouts, and transmission.
 
 `lib/VoxelTraceHit.glsl` resolves the winning material and shades the hit with the direct and bounce lighting supplied by the host. Both terrain water fragment passes use `lib/TranslucentVoxelTrace.glsl` to resolve shading data from a 24-byte full-precision hit record. They define `LUMI_READONLY_REFLECTION_GEOMETRY` before including host resources. `lib/VoxelSceneAccess.glsl` supplies the access qualifier for both hosts' geometry buffers.
