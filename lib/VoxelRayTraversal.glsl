@@ -208,11 +208,8 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     vec3 localOrig = vOrigin - vec3(vCoord);
                     float bestTransT = bestT;
                     vec3 transFilter = vec3(1.0);
-                    #ifdef TRACE_HIGH_PRIM_GUARD
-                        const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
-                    #else
-                        const int maxPrims = TERRAIN_TRACE_STANDARD_PRIMITIVES;
-                    #endif
+                    // Traverse the same prefix covered by the cell and group bounds.
+                    const int maxPrims = TERRAIN_TRACE_MAX_PRIMITIVES;
                     for (int guard = 0; ; ++guard) {
                         if (guard >= maxPrims || primIdx == PRIM_END) {
                             if (nextEntity == PRIM_END) break;
