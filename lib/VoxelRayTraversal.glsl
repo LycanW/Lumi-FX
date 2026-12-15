@@ -2,7 +2,14 @@
 #include "/fx/lib/VoxelTraceBounds.glsl"
 #endif
 
-// Instantiated by the shaderpack with a trace name and its voxel-cell bounds buffer.
+// One traversal, specialized at compile time for finite visibility, hit records or shading.
+#if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE) && !defined(VOXEL_TRACE_VISIBILITY)
+#define VOXEL_TRACE_ENTITIES
+#endif
+#ifdef VOXEL_TRACE_VISIBILITY
+vec3 VOXEL_TRACE_FUNCTION(vec3 vOrigin, vec3 rayDir, float targetDist, int maxSteps, float atlasLod) {
+    const bool passTranslucent = true;
+#else
 #ifdef LUMI_VGR_RECORD_TRACE
 VoxelHitRecord
 #else
@@ -15,16 +22,22 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     ) {
     // Face descriptors set bit 31. Triangle indices occupy the low 21 bits.
     const uint cubeHit = VGR_CUBE_HIT;
-    #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+    #ifdef VOXEL_TRACE_ENTITIES
         const uint entityHit = VGR_ENTITY_HIT;
     #endif
     #ifdef LUMI_VGR_TERRAIN_PROBE
         needsEntityTrace = false;
     #endif
-    vec3 throughput = vec3(1.0);
-
     vec3 vOrigin = worldToVoxelPos(worldOrigin);
+#endif
+    vec3 throughput = vec3(1.0);
     vec3 safeDir = voxelSafeDirection(rayDir);
+    // Keep the sampled light segment exact. Only its DDA reciprocal needs a safe direction.
+    #ifdef VOXEL_TRACE_VISIBILITY
+        vec3 traceDir = rayDir;
+    #else
+        vec3 traceDir = safeDir;
+    #endif
     vec3 invDir = 1.0 / safeDir;
     ivec3 stepPos  = ivec3(greaterThan(safeDir, vec3(0.0)));
     ivec2 atlasTexSize = max(textureSize(colortex14, 0), ivec2(1));
@@ -34,6 +47,10 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
     ivec3 vCoord = ivec3(floor(vOrigin));
     int entryFace = -1;
 
+    #ifdef VOXEL_TRACE_VISIBILITY
+    if (!inVoxelBounds(vCoord)) return vec3(0.0);
+    if (targetDist <= 0.0) return throughput;
+    #else
     if (!inVoxelBounds(vCoord)) {
         vec3 boxMax = vec3(VOXEL_RES_XZ, VOXEL_RES_Y, VOXEL_RES_XZ);
         vec3 t0 = (vec3(0.0) - vOrigin) * invDir;
@@ -79,6 +96,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
         return result;
         #endif
     }
+    #endif
 
     for (int stepIdx = 0; stepIdx < maxSteps; ++stepIdx) {
         if (!inVoxelBounds(vCoord)) break;
@@ -96,7 +114,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
         #endif
         if ((cell & (CELL_TERRAIN | CELL_ENTITY)) != 0u) {
             uint slot = voxelLinearIndex(vCoord);
-#if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+#ifdef VOXEL_TRACE_ENTITIES
             uint entityHead = includeEntities && (cell & CELL_ENTITY) != 0u ? ENTITY_HEAD(slot) : PRIM_END;
 #else
             const uint entityHead = PRIM_END;
@@ -107,6 +125,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                 vec3 voxelExitPlane = (vec3(vCoord + stepPos) - vOrigin) * invDir;
                 float tVoxelExit = minOf(voxelExitPlane);
                 float bestT = tVoxelExit + 1e-3;
+                #ifdef VOXEL_TRACE_VISIBILITY
+                    bestT = min(bestT, targetDist);
+                #endif
                 uint winner = PRIM_END;
                 #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
                     // Immediate shading reuses the sample that passed the cutout test.
@@ -126,7 +147,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         }
                     }
                     if (faceDesc != 0u) {
-                        vec3 localHit = (vOrigin + safeDir * tCur) - vec3(vCoord);
+                        vec3 localHit = (vOrigin + traceDir * tCur) - vec3(vCoord);
                         bool isTinted, isTranslucent;
                         float blockEmit;
                         vec2 atlasUV = decodeFaceAtlasUV(faceDesc, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, blockEmit);
@@ -135,12 +156,19 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             vec3 tintSrgb = isTinted ? unpackTint(sv.tintAndSky) : vec3(1.0);
                             if (passTranslucent && isTranslucent && blockEmit <= 0.0 && tex.a < 0.98) {
                                 throughput *= evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
+                                #ifdef VOXEL_TRACE_VISIBILITY
+                                    if (maxOf(throughput) < 0.015) return vec3(0.0);
+                                #endif
                             } else {
-                                bestT = tCur;
-                                winner = faceDesc;
+                                #ifdef VOXEL_TRACE_VISIBILITY
+                                    return vec3(0.0);
+                                #else
+                                    bestT = tCur;
+                                    winner = faceDesc;
                                 #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
                                     vec4 tintedTexel = vec4(tex.rgb * tintSrgb, isTranslucent ? tex.a : 1.0);
                                     hitSample = VoxelHitSample(vec3(0.0), atlasUV, tintedTexel, blockEmit);
+                                #endif
                                 #endif
                             }
                         }
@@ -178,7 +206,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             uvec4 geo = PRIM_GEO(curIdx);
                         #endif
                         uvec4 traversal = PRIM_TRAVERSAL(curIdx);
-                        #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                        #ifdef VOXEL_TRACE_ENTITIES
                             bool entity = curIdx >= terrainPrimitiveCapacity();
                         #endif
 #ifdef TRACE_TERRAIN_GROUPS
@@ -189,7 +217,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #else
                         bool hasPair = guard % TERRAIN_TRACE_GROUP_SIZE == 0 && guard + TERRAIN_TRACE_GROUP_SIZE <= maxPrims;
                         #endif
-                        #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                        #ifdef VOXEL_TRACE_ENTITIES
                             hasPair = hasPair && !entity;
                         #endif
                         if (hasPair) {
@@ -224,7 +252,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             unpackScenePrimGeo(PRIM_GEO(curIdx), traversal.x, p0, e1, e2);
                         #endif
 
-                        vec3 pvec = cross(safeDir, e2);
+                        vec3 pvec = cross(traceDir, e2);
                         float det = dot(e1, pvec);
                         if (abs(det) < 1e-7) continue;
                         float invDet = 1.0 / det;
@@ -235,14 +263,17 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         if (u < -1e-4 || u > 1.0001) continue;
 
                         vec3 qvec = cross(tvec, e1);
-                        float v = dot(safeDir, qvec) * invDet;
+                        float v = dot(traceDir, qvec) * invDet;
                         if (v < -1e-4 || u + v > 1.0001) continue;
                         vec2 st = quadCoords(u, v, reverseHalf);
                         u = st.x; v = st.y;
 
                         float t = dot(e2, qvec) * invDet;
                         if (t <= 1e-4) continue;
-                        #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                        #ifdef VOXEL_TRACE_VISIBILITY
+                            if (t < tCur - 1e-3) continue;
+                        #endif
+                        #ifdef VOXEL_TRACE_ENTITIES
                             if (entity && t < tCur - 1e-3) continue;
                             bool coplanarEntity = entity && (winner & (cubeHit | entityHit)) == entityHit && abs(t - bestT) <= 0.004;
                             if (!coplanarEntity && t >= bestT) continue;
@@ -276,7 +307,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #endif
                         vec4 tex;
                         float alphaCutoff = 0.1;
-                        #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                        #ifdef VOXEL_TRACE_ENTITIES
                             if (entity) {
                                 tex = sampleEntityPatch(readScenePrimTexturePatch(curIdx), hitUV);
                                 alphaCutoff = 0.5 / 255.0;
@@ -297,10 +328,13 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             continue;
                         }
 
+                        #ifdef VOXEL_TRACE_VISIBILITY
+                            return vec3(0.0);
+                        #else
                         #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
                             vec3 candidateNormal = cross(e1, e2);
                         #endif
-                        #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                        #ifdef VOXEL_TRACE_ENTITIES
                             if (entity) {
                                 // Deterministic coplanar entity layer priority (e.g. banner base cloth vs dye vs patterns):
                                 // bit 2: front-facing (det > 0) > back-facing
@@ -353,19 +387,21 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             bestT = t;
                         #endif
                         #if defined(VOXEL_TRACE_KEEP_HIT_SAMPLE) && !defined(LUMI_VGR_RECORD_TRACE)
-                            #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                            #ifdef VOXEL_TRACE_ENTITIES
                                 if (!primTrans && !entity) tex.a = 1.0;
                             #else
                                 if (!primTrans) tex.a = 1.0;
                             #endif
                             hitSample = VoxelHitSample(candidateNormal, hitUV, vec4(tex.rgb * tintSrgb, tex.a), primEmit);
                         #endif
+                        #endif // VOXEL_TRACE_VISIBILITY
                     }
                     if (bestTransT < bestT) {
                         throughput *= transFilter;
                     }
                 }
 
+                #ifndef VOXEL_TRACE_VISIBILITY
                 if (winner != PRIM_END) {
                     #ifdef LUMI_VGR_RECORD_TRACE
                     uint slotFace = slot;
@@ -373,7 +409,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     return makeVoxelHitRecord(winner, slotFace, bestT, throughput);
                     #else
                     uint faceIdx = (winner & cubeHit) != 0u ? uint(entryFace) : 0u;
-                    #if defined(ENTITY_REFLECTIONS_ENABLED) && !defined(LUMI_VGR_TERRAIN_PROBE)
+                    #ifdef VOXEL_TRACE_ENTITIES
                         bool shadeEntities = includeEntities;
                     #else
                         const bool shadeEntities = false;
@@ -387,8 +423,11 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                     #endif
                     #endif
                 }
+                #endif
                 if (maxOf(throughput) < 0.015) {
-                    #ifdef LUMI_VGR_RECORD_TRACE
+                    #ifdef VOXEL_TRACE_VISIBILITY
+                    return vec3(0.0);
+                    #elif defined(LUMI_VGR_RECORD_TRACE)
                     return makeVoxelHitRecord(PRIM_END, 0u, 0.0, vec3(0.0));
                     #else
                     TraceHit result = makeMissHit();
@@ -408,7 +447,10 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
         entryFace = crossX ? stepPos.x : (crossY ? 2 + stepPos.y : 4 + stepPos.z);
 
         tCur = max(tCur, tNext);
-        vec3 nextPos = vOrigin + safeDir * tCur;
+        #ifdef VOXEL_TRACE_VISIBILITY
+            if (tCur >= targetDist) return throughput;
+        #endif
+        vec3 nextPos = vOrigin + traceDir * tCur;
         // Step outside only on the crossed axis. GLSL 4.30 lacks integer mix.
         vCoord = voxelInsideNode(vCoord, stepPos, nodeExit, nextPos);
         ivec3 outside = nodeExit + stepPos - 1;
@@ -417,7 +459,9 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
         else vCoord.z = outside.z;
     }
 
-    #ifdef LUMI_VGR_RECORD_TRACE
+    #ifdef VOXEL_TRACE_VISIBILITY
+    return vec3(0.0);
+    #elif defined(LUMI_VGR_RECORD_TRACE)
     uint status = inVoxelBounds(vCoord) ? VGR_STEP_LIMIT : VGR_GRID_EXIT;
     return makeVoxelHitRecord(status, 0u, tCur, throughput);
     #else
@@ -432,3 +476,5 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
     return result;
     #endif
 }
+
+#undef VOXEL_TRACE_ENTITIES
