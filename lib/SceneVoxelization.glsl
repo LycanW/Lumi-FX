@@ -191,6 +191,37 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (maxOf(abs(local0)) > 1.99) continue;
 
                 uint slot = voxelLinearIndex(c);
+                bool mergeQuad = false;
+                #ifdef LUMI_TERRAIN_QUADS
+                    // Merge only when both owners passed the original per-cell registration tests.
+                    uint lane = gl_SubgroupInvocationID;
+                    uint other = lane ^ 2u;
+                    uvec4 live = subgroupBallot(true);
+                    bool paired = subgroupBallotBitExtract(live, other);
+                    uint src = paired ? other : lane;
+                    vec3 fourth = subgroupShuffle(vp1, src);
+                    vec2 uv3 = subgroupShuffle(vTexCoord[1], src);
+                    uint tint = packTintAndSky(avgColor, avgSky) | (uint(isTinted) << 31u);
+                    uint peerTint = subgroupShuffle(tint, src);
+                    // Match the precision of ScenePrim instead of exact transformed floats.
+                    vec3 edge = sceneSnorm(e1);
+                    vec3 diag = sceneSnorm(e2);
+                    vec3 opposite = subgroupShuffle(edge, src);
+                    bool sameShape = all(equal(edge, -opposite)) && all(equal(edge * (diag - edge), vec3(0.0)))
+                                  && all(lessThan(abs(vp0 - fourth + (vp2 - vp1)), vec3(0.5 / 16383.5)));
+                    ivec2 uvA = quadAtlasCoord(vTexCoord[0]);
+                    ivec2 uvB = quadAtlasCoord(vTexCoord[1]);
+                    ivec2 uvC = quadAtlasCoord(vTexCoord[2]);
+                    ivec2 uvD = quadAtlasCoord(uv3);
+                    bool affine = all(equal(uvA + uvC, uvB + uvD));
+                    uint otherSlot = subgroupShuffle(slot, src);
+                    bool eligible = paired && slot == otherSlot && !isWater && !isTranslucent && emissive4 == 0u
+                                 && sameShape && affine && tint == peerTint;
+                    uint ok = subgroupShuffle(uint(eligible), src);
+                    mergeQuad = eligible && ok != 0u;
+                    if (mergeQuad && (lane & 2u) != 0u) continue;
+                #endif
+
                 #ifdef CAPTURE_ENTITY_TRIANGLES
                     if (isEntity) {
                         if (!registerEntityTriangle(c, slot, local0, e1, e2, entityUV, avgColor, entitySky, texturePatch, entityPose, entityCutout)) return;
@@ -221,11 +252,13 @@ void voxelizeTriangle(vec3 rawMin, vec3 rawMax, bool isWater, bool isEntity, uin
                 if (pIdx >= terrainPrimitiveCapacity()) return;
 
                 uint prevHead = atomicExchange(surfacePool.surfaces[slot].primHead, pIdx);
-                writeScenePrimitive(pIdx, packScenePrim(
+                ScenePrim record = packScenePrim(
                     local0, e1, e2,
                     vTexCoord[0], vTexCoord[1], vTexCoord[2],
                     avgColor, emissive4, isTranslucent, isWater, prevHead
-                ));
+                );
+                if (mergeQuad) record.traversal.x |= quadAnchorBits(local0, e2, vp2 - vec3(c));
+                writeScenePrimitive(pIdx, record);
             }
         }
     }

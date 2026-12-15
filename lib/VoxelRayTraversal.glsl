@@ -235,11 +235,14 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
 
                         vec3 tvec = localOrig - p0;
                         float u = dot(tvec, pvec) * invDet;
+                        bool reverseHalf = selectQuadHalf(traversal.x, localOrig, p0, e1, e2, pvec, invDet, tvec, u);
                         if (u < -1e-4 || u > 1.0001) continue;
 
                         vec3 qvec = cross(tvec, e1);
                         float v = dot(safeDir, qvec) * invDet;
                         if (v < -1e-4 || u + v > 1.0001) continue;
+                        vec2 st = quadCoords(u, v, reverseHalf);
+                        u = st.x; v = st.y;
 
                         float t = dot(e2, qvec) * invDet;
                         if (t <= 1e-4) continue;

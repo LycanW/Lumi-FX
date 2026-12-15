@@ -118,6 +118,50 @@ float unpackSky(uint tintAndSky) {
     return float((tintAndSky >> 24u) & 15u) * (1.0 / 15.0);
 }
 
+// A Track 2 quad keeps the first triangle's origin, side and diagonal.
+// traversal.x stores e2.z in its low half. Bit 31 marks a quad and bits
+// 16..24 preserve the second triangle's independently rounded origin.
+const uint PRIM_QUAD = 0x80000000u;
+bool isSceneQuad(uint edgeZ) { return (edgeZ & PRIM_QUAD) != 0u; }
+
+vec3 sceneSnorm(vec3 p) { return roundEven(p * 16383.5); }
+
+ivec2 quadAtlasCoord(vec2 uv) {
+    uint word = packUnorm2x16(uv);
+    return ivec2(word & 65535u, word >> 16u);
+}
+
+uint quadAnchorBits(vec3 origin, vec3 diagonal, vec3 other) {
+    vec3 delta = sceneSnorm(other) - sceneSnorm(origin) - sceneSnorm(diagonal);
+    uvec3 code = uvec3(delta + 2.0);
+    return PRIM_QUAD | (code.x << 16u) | (code.y << 19u) | (code.z << 22u);
+}
+
+vec3 quadAnchor(vec3 origin, vec3 diagonal, uint bits) {
+    ivec3 delta = ivec3((uvec3(bits) >> uvec3(16, 19, 22)) & 7u) - 2;
+    ivec3 c = ivec3(sceneSnorm(origin) + sceneSnorm(diagonal)) + delta;
+    return vec3(unpackSnorm2x16((uint(c.x) & 65535u) | (uint(c.y) << 16u)),
+                unpackSnorm2x16(uint(c.z)).x) * 2.0;
+}
+
+// The diagonal separates the two source triangles at u = 0. Reversing
+// both edges leaves the determinant and the face normal unchanged.
+bool selectQuadHalf(uint bits, vec3 localOrigin, vec3 p0, inout vec3 e1, inout vec3 e2,
+                    vec3 pvec, float invDet, inout vec3 tvec, inout float u) {
+    bool reverseHalf = isSceneQuad(bits) && u < 0.0;
+    if (reverseHalf) {
+        tvec = localOrigin - quadAnchor(p0, e2, bits);
+        e1 = -e1;
+        e2 = -e2;
+        u = dot(tvec, -pvec) * invDet;
+    }
+    return reverseHalf;
+}
+
+vec2 quadCoords(float u, float v, bool reverseHalf) {
+    return reverseHalf ? vec2(-u, 1.0 - v) : vec2(u, v);
+}
+
 // Pack & unpack Track 2 compact non-cube triangle (48 bytes).
 ScenePrim packScenePrim(vec3 p0, vec3 e1, vec3 e2, vec2 uv0, vec2 uv1, vec2 uv2, vec3 tintSrgb, uint emissive4, bool isTranslucent, bool isWater, uint nextIdx) {
     ScenePrim pr;
