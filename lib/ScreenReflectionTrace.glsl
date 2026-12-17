@@ -12,6 +12,7 @@ struct ScreenReflectionHit {
     float error;
     vec2 previousUv;
     ivec3 voxel;
+    uint materialWord; // colortex1.g at the validated depth sample
 };
 
 float screenPlaneOffset(vec3 point, vec3 surface, vec3 normal) {
@@ -64,7 +65,7 @@ bool overlapsScreenDepth(float invA, float invB, vec2 bounds, float thickness) {
 // its own lighting and fallback policy after the depth and plane checks.
 ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 worldDir, ivec2 originPx,
                                           float minDist, bool reciprocalBounds, int depthSamples, float dither) {
-    ScreenReflectionHit hit = ScreenReflectionHit(ivec2(-1), 0.0, 0.0, 1.0, vec2(-1.0), ivec3(-1));
+    ScreenReflectionHit hit = ScreenReflectionHit(ivec2(-1), 0.0, 0.0, 1.0, vec2(-1.0), ivec3(-1), 0u);
     vec2 res = screenSize();
     #ifdef LUMI_SSR_SAMPLE_DEPTH
     if (viewDir.z > 0.92) return hit; // pointing back toward camera
@@ -164,15 +165,20 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
         if (prevRayZ <= sceneLinZ + 0.03 && diffZ > 0.0 && diffZ < stepBracket) {
             vec3 a = prevP;
             vec3 b = p;
+            float bd = sceneDepth;
             for (int k = 0; k < 6; ++k) {
                 vec3 m = 0.5 * (a + b);
                 ivec2 mpx = clamp(ivec2(m.xy * res), ivec2(0), maxPx);
                 float md = texelFetch(depthtex1, mpx, 0).r;
-                if (md < 0.999999 && m.z > md) b = m; else a = m;
+                if (md < 0.999999 && m.z > md) {
+                    b = m;
+                    bd = md;
+                } else {
+                    a = m;
+                }
             }
 
             ivec2 bpx = clamp(ivec2(b.xy * res), ivec2(0), maxPx);
-            float bd = texelFetch(depthtex1, bpx, 0).r;
             uint bw1 = texelFetch(colortex1, bpx, 0).g;
             if (bd < 0.999999 && (((bw1 >> 24u) & 1u) == 0u)) {
                 vec3 hitGeoN, hitShadeN;
@@ -202,6 +208,7 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
                                         hit.distance = d;
                                         hit.voxel = ivec3(floor(worldToVoxelPos(hitWorld - hitGeoN * 0.004)));
                                         hit.pixel = bpx;
+                                        hit.materialWord = bw1;
                                         hit.error = 0.0;
                                         return hit;
                                     }
@@ -306,22 +313,9 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
 }
 
 #ifdef LUMI_SSR_SAMPLE_DEPTH
-bool screenSpaceTrace(vec3 viewOrigin, vec3 worldDir, int steps, float dither, float minWorldDist,
-                      out vec2 prevHitUV, out float hitDist, out ivec3 hitVoxel, out ivec2 hitPixel) {
+ScreenReflectionHit traceScreenDepth(vec3 viewOrigin, vec3 worldDir, int steps, float dither, float minWorldDist) {
     vec3 viewDir = normalize(mat3(gbufferModelView) * worldDir);
-    ScreenReflectionHit hit = traceScreenReflection(viewOrigin, viewDir, worldDir, ivec2(-1),
-                                                   minWorldDist, false, steps, dither);
-    prevHitUV = hit.previousUv;
-    hitDist = hit.distance;
-    hitVoxel = hit.voxel;
-    hitPixel = hit.pixel;
-    return prevHitUV.x >= 0.0;
-}
-
-bool screenSpaceTrace(vec3 viewOrigin, vec3 worldDir, int steps, float dither, float minWorldDist,
-                      out vec2 prevHitUV, out float hitDist, out ivec3 hitVoxel) {
-    ivec2 unusedPixel;
-    return screenSpaceTrace(viewOrigin, worldDir, steps, dither, minWorldDist, prevHitUV, hitDist, hitVoxel, unusedPixel);
+    return traceScreenReflection(viewOrigin, viewDir, worldDir, ivec2(-1), minWorldDist, false, steps, dither);
 }
 #else
 ScreenReflectionHit traceScreenPyramid(vec3 viewPos, vec3 viewDir, ivec2 originPixel,

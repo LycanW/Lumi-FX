@@ -1,8 +1,5 @@
 #include "/lib/Resources.glsl"
-
-#if defined(BLOCK_PARALLAX) && defined(TERRAIN_SOLID_PASS) && defined(MC_NORMAL_MAP)
-    #define TERRAIN_PARALLAX
-#endif
+#include "/fx/program/GBufferOpaqueFeatures.glsl"
 
     in vec4 at_tangent;
     #ifdef STAGE_TERRAIN

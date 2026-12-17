@@ -1,12 +1,5 @@
 #include "/lib/Resources.glsl"
-
-#if defined(BLOCK_PARALLAX) && defined(STAGE_TERRAIN) && defined(MC_NORMAL_MAP)
-    // Preserve LabPBR specular gradients on cutouts even though POM is solid-only.
-    #define TERRAIN_MATERIAL_GRADIENTS
-    #ifdef TERRAIN_SOLID_PASS
-        #define TERRAIN_PARALLAX
-    #endif
-#endif
+#include "/fx/program/GBufferOpaqueFeatures.glsl"
 
     #include "/fx/lib/MaterialMaps.glsl"
     #ifdef TERRAIN_PARALLAX
