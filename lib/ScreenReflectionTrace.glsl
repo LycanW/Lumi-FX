@@ -2,6 +2,7 @@
 #define LIB_SCREEN_REFLECTION_TRACE_GLSL
 
 #include "/fx/lib/DistantDepth.glsl"
+#include "/fx/lib/GBufferEncoding.glsl"
 
 uniform sampler2D prevGuideTex;
 
@@ -14,6 +15,16 @@ struct ScreenReflectionHit {
     ivec3 voxel;
     uint materialWord; // colortex1.g at the validated depth sample
 };
+
+// The guide stores positive view depth, not distance along the ray.
+vec3 screenGuideViewPosition(vec4 guide, vec3 eyeRay) {
+    return eyeRay * (guide.w / -eyeRay.z);
+}
+
+vec3 screenGuideViewNormal(float encoded, vec3 eyeRay) {
+    vec3 normal = mat3(gbufferModelView) * unpackNormal16(uint(encoded) & 65535u);
+    return dot(normal, eyeRay) > 0.0 ? -normal : normal;
+}
 
 float screenPlaneOffset(vec3 point, vec3 surface, vec3 normal) {
     return dot(point - surface, normal);
@@ -150,7 +161,7 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
 
         // Never let the first-person hand or held item act as a world reflector/occluder.
         uint w1 = texelFetch(colortex1, px, 0).g;
-        if (((w1 >> 24u) & 1u) != 0u) {
+        if (gBufferIsHand(w1)) {
             prevP = p;
             prevRayZ = rayLinZ;
             continue;
@@ -180,7 +191,7 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
 
             ivec2 bpx = clamp(ivec2(b.xy * res), ivec2(0), maxPx);
             uint bw1 = texelFetch(colortex1, bpx, 0).g;
-            if (bd < 0.999999 && (((bw1 >> 24u) & 1u) == 0u)) {
+            if (bd < 0.999999 && !gBufferIsHand(bw1)) {
                 vec3 hitGeoN, hitShadeN;
                 readGBufferNormals(bpx, hitGeoN, hitShadeN);
                 if (dot(hitGeoN, worldDir) < -0.02) {
@@ -206,7 +217,7 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
                                     if (screenNormalMatches(dot(hitGeoN, pGeoN), 0.85)) {
                                         hit.previousUv = puv;
                                         hit.distance = d;
-                                        hit.voxel = ivec3(floor(worldToVoxelPos(hitWorld - hitGeoN * 0.004)));
+                                        hit.voxel = worldToVoxelCell(hitWorld - hitGeoN * 0.004);
                                         hit.pixel = bpx;
                                         hit.materialWord = bw1;
                                         hit.error = 0.0;
@@ -254,9 +265,8 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
             }
             if (px != originPx) {
                 vec3 eyeRay = screenToView(vec3((vec2(px) + 0.5) / res, 0.5));
-                vec3 surface = eyeRay * (guide.w / -eyeRay.z);
-                vec3 N = mat3(gbufferModelView) * unpackNormal16(uint(guide.x) & 65535u);
-                if (dot(N, eyeRay) > 0.0) N = -N;
+                vec3 surface = screenGuideViewPosition(guide, eyeRay);
+                vec3 N = screenGuideViewNormal(guide.x, eyeRay);
                 float facing = -dot(N, viewR);
                 float first = max(minDist, travelSlope * lo * z0);
                 float last = travelSlope * hi * z1;
@@ -273,8 +283,7 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
                             error = 1.0;
                         } else if (projected != px) {
                             vec4 adjacent = texelFetch(prevGuideTex, projected + guideOffset, 0);
-                            vec3 adjN = mat3(gbufferModelView) * unpackNormal16(uint(adjacent.x) & 65535u);
-                            if (dot(adjN, point) > 0.0) adjN = -adjN;
+                            vec3 adjN = screenGuideViewNormal(adjacent.x, point);
                             float depthGap = abs(adjacent.w + point.z);
                             float planeGap = depthGap * abs(dot(adjN, point / -point.z));
                             // Extrapolate into a neighbor only when it lies on the same surface plane.

@@ -17,12 +17,12 @@ uint classifyVoxel(ivec3 v) {
     uint terrainShift = emptyCellShift(superFilled, brickFilled);
     uint sceneShift = terrainShift;
 
+    uint brickIndex = voxelBrickIndex(v >> 2);
     bool entity = false;
 #ifdef ENTITY_REFLECTIONS_ENABLED
-    uint superIndex = entityNodeIndex(v >> 4, SUPER_RES_XZ);
-    uint brickIndex = entityNodeIndex(v >> 2, BRICK_RES_XZ);
-    bool superEntity = (ENTITY_SUPER_BITS(superIndex >> 5u) & (1u << (superIndex & 31u))) != 0u;
-    bool brickEntity = (ENTITY_BRICK_BITS(brickIndex >> 5u) & (1u << (brickIndex & 31u))) != 0u;
+    uint superIndex = voxelNodeIndex(v >> 4, SUPER_RES_XZ);
+    bool superEntity = (ENTITY_SUPER_BITS(voxelOccupancyWord(superIndex)) & voxelOccupancyMask(superIndex)) != 0u;
+    bool brickEntity = entityBrickOccupied(brickIndex);
     sceneShift = emptyCellShift(superFilled || superEntity, brickFilled || brickEntity);
     entity = brickEntity && ENTITY_HEAD(voxelLinearIndex(v)) != PRIM_END;
 #endif
@@ -32,14 +32,12 @@ uint classifyVoxel(ivec3 v) {
         return PRIM_END;
     }
     if (sceneShift == 2u) {
-        ivec3 b = v >> 2;
-        uint box = boxes[b.x + 40 * (b.z + 40 * b.y)];
+        uint box = boxes[brickIndex];
         imageStore(voxelGridImg, v, uvec4(32768u | (box << 3u)));
         return PRIM_END;
     }
     if (!present) {
-        ivec3 b = v >> 2;
-        uvec3 state = prevMask[b.x + 40 * (b.z + 40 * b.y)].xyz;
+        uvec3 state = prevMask[brickIndex].xyz;
         uint unchanged = state.z;
         uvec2 mask = state.xy;
         // Empty voxels are not cleared in begin. A matching occupancy mask

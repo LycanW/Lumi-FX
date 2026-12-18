@@ -117,11 +117,7 @@ vec4 cloudAtlasResolve(vec2 uv, vec3 ray) {
     } else {
         cloud.rgb = vec3(0.0);
     }
-    if (missing > 0.0) {
-        const vec2 cRes = vec2(CLOUD_SKY_RES);
-        vec2 cuv = (clamp(uv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
-        cloud += missing * textureLod(colortex10, cuv, 0.0);
-    }
+    if (missing > 0.0) cloud += missing * sampleCloudDome(uv);
     return cloud;
 }
 #endif

@@ -1,6 +1,7 @@
 #ifndef LIB_MIRROR_SKY_GLSL
 #define LIB_MIRROR_SKY_GLSL
 
+#include "/fx/lib/Bilinear.glsl"
 #include "/fx/lib/Atmosphere.glsl"
 #include "/fx/lib/ScreenReflectionTrace.glsl"
 #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
@@ -14,20 +15,15 @@ vec3 evalMirrorSkyEx(vec3 dir, bool useMirrorCache, bool includeDisc) {
     vec3 d = normalize(dir);
     vec3 sky = evalSkyAtmosphere(d, includeDisc);
     #if defined(VOLUMETRIC_CLOUDS) && !defined(STAGE_CLOUD_SKY_WRITE) && !defined(STAGE_CLOUD_NOISE_WRITE)
-        bool fullSphere = cloudDomeIncludesLowerHemisphere();
-        if (fullSphere || d.y > -0.02) {
-            vec2 uv = cloudDomeDirToUV(d, fullSphere);
-            vec4 cl;
+        vec2 uv;
+        if (cloudDomeUV(d, uv)) {
+            vec4 cloud;
             #if CLOUD_MODE == 1 && DEBUG_VIEW == 0
-                if (useMirrorCache) cl = cloudAtlasResolve(uv, d);
+                if (useMirrorCache) cloud = cloudAtlasResolve(uv, d);
                 else
             #endif
-            {
-                const vec2 cRes = vec2(CLOUD_SKY_RES);
-                vec2 cuv = (clamp(uv, vec2(0.0), vec2(1.0)) * (cRes - 1.0) + 0.5) / cRes;
-                cl = textureLod(colortex10, cuv, 0.0);
-            }
-            sky = max(sky * saturate(cl.a) + max(cl.rgb, vec3(0.0)), vec3(0.0));
+                cloud = sampleCloudDome(uv);
+            sky = compositeCloudDome(sky, cloud);
         }
     #endif
     return sky;
@@ -58,11 +54,10 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
                     float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
                     vec2 f = fract(pos);
                     for (int i = 0; i < 4; ++i) {
-                        ivec2 corner = ivec2(i & 1, i >> 1);
+                        ivec2 corner = bilinearCorner(i);
                         ivec2 q = p + corner;
                         if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
-                        vec2 w = mix(1.0 - f, f, vec2(corner));
-                        float weight = edgeFade * w.x * w.y;
+                        float weight = bilinearTapWeight(f, corner, edgeFade);
                         screenSky += weight * texelFetch(colortex5, q, 0).rgb;
                         coverage += weight;
                     }

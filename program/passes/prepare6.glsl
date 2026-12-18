@@ -1,4 +1,5 @@
 #define WRITE_WATER_BEAMS
+#include "/fx/lib/Bilinear.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/Water.glsl"
 
@@ -32,10 +33,11 @@ void main() {
             vec2 q = (xz + spread * depth) * waterBeamScale + 79.5;
             ivec2 cell = ivec2(floor(q));
             vec2 f = fract(q);
-            depositWaterFlux(cell, layer, (1.0 - f.x) * (1.0 - f.y));
-            depositWaterFlux(cell + ivec2(1, 0), layer, f.x * (1.0 - f.y));
-            depositWaterFlux(cell + ivec2(0, 1), layer, (1.0 - f.x) * f.y);
-            depositWaterFlux(cell + 1, layer, f.x * f.y);
+            vec4 weights = bilinearWeights(f);
+            depositWaterFlux(cell, layer, weights.x);
+            depositWaterFlux(cell + ivec2(1, 0), layer, weights.y);
+            depositWaterFlux(cell + ivec2(0, 1), layer, weights.z);
+            depositWaterFlux(cell + 1, layer, weights.w);
         }
     #endif
 }

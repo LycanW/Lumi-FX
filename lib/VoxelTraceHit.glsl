@@ -57,8 +57,7 @@ TraceHit makeMissHit() {
 }
 
 void readHitMaterial(inout TraceHit hit, vec2 uv, ivec2 specSize, vec3 albedoSrgb, float blockEmit, float coverage) {
-    ivec2 px = clamp(ivec2(uv * vec2(specSize)), ivec2(0), specSize - 1);
-    vec4 spec = texelFetch(colortex15, px, 0);
+    vec4 spec = fetchSceneSpecular(uv, specSize);
     hit.albedo = srgbToLinear(albedoSrgb);
     hit.roughness = 1.0 - spec.r;
     hit.f0 = spec.g;
@@ -79,10 +78,10 @@ vec3 voxelSafeDirection(vec3 rayDir) {
 
 vec3 makeCornerSafeRayOrigin(vec3 worldPos, vec3 geoNormal, vec3 toCam, float camDist) {
     vec3 orig = worldPos + geoNormal * (0.018 + 0.001 * camDist) + toCam * (0.014 + 0.0006 * camDist);
-    ivec3 vc = ivec3(floor(worldToVoxelPos(orig)));
+    ivec3 vc = worldToVoxelCell(orig);
     if (isOpaqueTrack1Voxel(vc)) {
         orig = worldPos + geoNormal * 0.045 + toCam * 0.065;
-        vc = ivec3(floor(worldToVoxelPos(orig)));
+        vc = worldToVoxelCell(orig);
         if (isOpaqueTrack1Voxel(vc)) {
             orig = worldPos + toCam * 0.16;
         }
@@ -155,7 +154,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         bool isTinted, isTranslucent;
         vec3 localHit = (voxelOrigin + safeDir * distance) - vec3(voxel);
         hitUV = decodeFaceAtlasUV(winner, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, emit);
-        tint = isTinted ? unpackTint(tintAndSky) : vec3(1.0);
+        tint = unpackFaceTint(tintAndSky, isTinted);
         tex = textureLod(colortex14, hitUV, atlasLod);
         if (!isTranslucent) tex.a = 1.0;
     } else {
@@ -174,8 +173,7 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
         float v = dot(safeDir, cross(tvec, e1)) * invDet;
         vec2 st = quadCoords(u, v, reverseHalf);
         u = st.x; v = st.y;
-        hitUV = unpackUnorm2x16(packedShade.x) * (1.0 - u - v)
-              + unpackUnorm2x16(packedShade.y) * u + unpackUnorm2x16(packedShade.z) * v;
+        hitUV = scenePrimHitUV(packedShade, u, v);
         rawNormal = cross(e1, e2);
         #ifdef ENTITY_REFLECTIONS_ENABLED
             bool entity = includeEntities && (winner & VGR_ENTITY_HIT) != 0u;
@@ -184,8 +182,8 @@ TraceHit resolveVoxelSurfaceHit(uint winner, uint faceIdx, ivec3 voxel, uint tin
             } else
         #endif
         {
-            tex = ((material >> 29u) & 1u) != 0u ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
-            if (((material >> 28u) & 1u) == 0u) tex.a = 1.0;
+            tex = scenePrimWater(material) ? vec4(1.0) : textureLod(colortex14, hitUV, atlasLod);
+            if (!scenePrimTranslucent(material)) tex.a = 1.0;
         }
         tint = unpackUnorm4x8(material).rgb;
         emit = unpackScenePrimEmission(material);

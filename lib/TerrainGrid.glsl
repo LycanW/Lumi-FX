@@ -2,6 +2,11 @@
 #define LIB_TERRAIN_GRID_GLSL
 #include "/fx/lib/FrameControl.glsl"
 
+uint terrainHashMix(uint h) {
+    h = (h ^ (h >> 16u)) * 0x21f0aaadu;
+    return h ^ (h >> 15u);
+}
+
 // Existing hosts keep terrain fog unless they explicitly select the haze-only path.
 #if defined(TERRAIN_FOG) && !defined(LUMI_FOG_NO_TERRAIN_MEDIUM)
     #define LUMI_FOG_TERRAIN_GRID

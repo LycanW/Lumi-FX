@@ -1,8 +1,14 @@
 layout(std430, binding = 4) restrict buffer AADFData {
-    uvec4 headers[600];
-    uint boxes[38400];
-    uvec4 prevMask[38400];
+    uvec4 headers[VOXEL_SUPER_COUNT];
+    uint boxes[VOXEL_BRICK_COUNT];
+    uvec4 prevMask[VOXEL_BRICK_COUNT];
 };
+
+#ifdef ENTITY_REFLECTIONS_ENABLED
+bool entityBrickOccupied(uint brick) {
+    return (ENTITY_BRICK_BITS(voxelOccupancyWord(brick)) & voxelOccupancyMask(brick)) != 0u;
+}
+#endif
 
 // Cartesian product of inclusive x,y,z ranges in a 4x4x4 mask.
 bool clearBox(ivec3 lo, ivec3 hi, uvec2 occ) {

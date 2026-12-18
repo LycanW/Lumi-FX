@@ -46,8 +46,8 @@
         #endif
         float viewLen = length(viewPos);
         vNdotV     = (viewLen > 1e-5) ? abs(dot(viewNormal, -viewPos / viewLen)) : 1.0;
-        vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
-        vBlockLight = saturate((gl_MultiTexCoord1.x - 8.0) / 232.0);
+        vSkyLight  = decodeLightmapChannel(gl_MultiTexCoord1.y);
+        vBlockLight = decodeLightmapChannel(gl_MultiTexCoord1.x);
         #ifdef STAGE_TERRAIN
             vVertexAO = gl_Color.a; // separateAo: independent of albedo and material AO
             vBlockEmit = saturate(at_midBlock.w / 15.0);

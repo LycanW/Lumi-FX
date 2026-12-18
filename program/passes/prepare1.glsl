@@ -17,14 +17,14 @@ void main() {
     bool filled = texelFetch(brickOccTex, b, 0).r != 0u;
     if (filled) atomicOr(hasTerrain, 1u);
 #ifdef ENTITY_REFLECTIONS_ENABLED
-    uint index = entityNodeIndex(b, BRICK_RES_XZ);
-    filled = filled || (ENTITY_BRICK_BITS(index >> 5u) & (1u << (index & 31u))) != 0u;
+    filled = filled || entityBrickOccupied(voxelBrickIndex(b));
 #endif
     if (filled) atomicOr(bits[i >> 5u], 1u << (i & 31u));
     barrier();
     uvec2 occ = uvec2(bits[0], bits[1]);
     uvec3 g = gl_WorkGroupID;
-    uint row = g.x + 10u * (g.y + 6u * g.z);
+    // Headers follow work-group order (X, Y, Z).
+    uint row = g.x + uint(SUPER_RES_XZ) * (g.y + uint(SUPER_RES_Y) * g.z);
     bool mixed = any(notEqual(occ, uvec2(0))) && any(notEqual(occ, uvec2(~0u)));
     if (i == 0u) {
         imageStore(superOccImg, ivec3(g), uvec4(hasTerrain));
@@ -36,7 +36,7 @@ void main() {
     if (!mixed) return;
     if (reuse != 0u) return;
     if (!filled) {
-        uint addr = uint(b.x + 40 * (b.z + 40 * b.y));
+        uint addr = voxelBrickIndex(b);
         uint box = expandBox(ivec3(gl_LocalInvocationID), occ);
         boxes[addr] = box;
     }

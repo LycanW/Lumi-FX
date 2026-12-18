@@ -27,25 +27,15 @@ float computeDisocclusions(vec2 uv, vec2 mv, float currentDepthViewSpace, ivec2 
     float reconMvThresh = fsr3ReconDepthMvPxThreshold(nearestDepthInMeters);
     mv *= float(fsr3Get4KVelocity(mv) > reconMvThresh);
 
-    vec2 reprojectedUv = uv + mv;
-    vec2 pxSample = reprojectedUv * vec2(rRes) - 0.5;
-    ivec2 basePos = ivec2(floor(pxSample));
-    vec2 frac = pxSample - vec2(basePos);
-
-    ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
-    float weights[4] = float[4](
-        (1.0 - frac.x) * (1.0 - frac.y),
-        frac.x * (1.0 - frac.y),
-        (1.0 - frac.x) * frac.y,
-        frac.x * frac.y
-    );
+    ivec2 basePos;
+    vec4 weights = fsr3ReconDepthFootprint(uv, mv, rRes, basePos);
 
     float fDisocclusion = 0.0;
     float fWeightSum = 0.0;
     bool bPotentialDisocclusion = true;
 
     for (int i = 0; i < 4 && bPotentialDisocclusion; ++i) {
-        ivec2 samplePos = clamp(basePos + offsets[i], ivec2(0), rRes - 1);
+        ivec2 samplePos = clamp(basePos + bilinearCorner(i), ivec2(0), rRes - 1);
         float w = weights[i];
         if (w > FSR3_RECON_DEPTH_BILINEAR_THRESH) {
             float prevRawDepth = fsr3DecodeDepth(fsr3ReconDepth.depthEnc[fsr3ReconDepthIndex(samplePos, rRes)]);

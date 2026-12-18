@@ -17,7 +17,7 @@ vec3 waterWorldPosition(vec3 cameraRelative) {
     // Anchor the tile to the sampled block, not to the block containing the eye.
     // Keep sub-block precision even at the world border. Height is not tiled.
     vec3 local = cameraRelative + cameraPositionFract;
-    ivec3 block = cameraPositionInt + ivec3(floor(local));
+    ivec3 block = worldBlockFromShifted(local);
     block.xz = ((block.xz + WATER_TILE_BLOCKS / 2) & (WATER_TILE_BLOCKS - 1)) - WATER_TILE_BLOCKS / 2;
     return vec3(block) + fract(local);
 }
@@ -34,7 +34,7 @@ float waterNoise(vec2 p) {
     vec2 lo = vec2(cell & (WATER_NOISE_CELLS - 1));
     vec2 hi = vec2((cell + 1) & (WATER_NOISE_CELLS - 1));
     vec2 f = fract(p);
-    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 u = quinticNoiseFade(f);
     float a = waterHash12(lo);
     float b = waterHash12(vec2(hi.x, lo.y));
     float c = waterHash12(vec2(lo.x, hi.y));

@@ -386,8 +386,7 @@ void main() {
             bool integerReprojection = all(equal(params.fMotionVector, vec2(0.0)));
             if (integerReprojection) {
                 history = texelFetch(taaHistTex, px + prevHistOff, 0);
-                integerReprojection = history.a >= FSR3_HAND_HISTORY_SENTINEL
-                    && !any(isnan(history)) && !any(isinf(history));
+                integerReprojection = fsr3ValidHistoryTap(history);
             }
             if (!integerReprojection)
         #endif

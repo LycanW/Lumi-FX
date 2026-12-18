@@ -14,6 +14,17 @@ float maxOf(vec3 v)     { return max(v.x, max(v.y, v.z)); }
 float minOf(vec3 v)     { return min(v.x, min(v.y, v.z)); }
 float luma(vec3 c)      { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
+vec3 surfaceToEye(vec3 eyeToSurface, out float eyeDistance) {
+    eyeDistance = length(eyeToSurface);
+    return -eyeToSurface / max(eyeDistance, 1e-4);
+}
+
+vec2 cubicNoiseFade(vec2 f) { return f * f * (3.0 - 2.0 * f); }
+vec3 cubicNoiseFade(vec3 f) { return f * f * (3.0 - 2.0 * f); }
+vec2 quinticNoiseFade(vec2 f) { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }
+
+float decodeLightmapChannel(float value) { return saturate((value - 8.0) / 232.0); }
+
 vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
 
@@ -228,21 +239,30 @@ vec3 sampleGGXVNDF(vec3 viewDir, vec3 normal, float roughness, vec2 u, out vec3 
     return reflect(-viewDir, outH);
 }
 
-// Exact Bounded VNDF estimator geometric weight: G2(V, L) * (k*NdotV + tV) / (2*NdotV)
-float smithGGX_BoundedWeight(float NdotV, float NdotL, float alpha) {
+struct SmithGGXTerms {
+    float viewRoot;
+    float viewTerm;
+    float denominator;
+};
+
+SmithGGXTerms smithGGXTerms(float NdotV, float NdotL, float alpha) {
     float a2 = alpha * alpha;
     float tV = sqrt(NdotV * NdotV * (1.0 - a2) + a2);
     float tL = sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    float viewTerm = NdotL * tV;
+    return SmithGGXTerms(tV, viewTerm, max(viewTerm + NdotV * tL, 1e-5));
+}
+
+// Exact Bounded VNDF estimator geometric weight: G2(V, L) * (k*NdotV + tV) / (2*NdotV)
+float smithGGX_BoundedWeight(float NdotV, float NdotL, float alpha) {
+    SmithGGXTerms terms = smithGGXTerms(NdotV, NdotL, alpha);
     float k = boundedVNDF_k(NdotV, alpha);
-    return saturate((NdotL * (k * NdotV + tV)) / max(NdotL * tV + NdotV * tL, 1e-5));
+    return saturate((NdotL * (k * NdotV + terms.viewRoot)) / terms.denominator);
 }
 
 // Height-correlated Smith GGX visibility: G2(V, L) / (4 * NdotV * NdotL)
 float visSmithGGX(float NdotV, float NdotL, float alpha) {
-    float a2 = alpha * alpha;
-    float vTerm = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
-    float lTerm = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-    return 0.5 / max(vTerm + lTerm, 1e-5);
+    return 0.5 / smithGGXTerms(NdotV, NdotL, alpha).denominator;
 }
 
 float directGGXLobe(float NdotV, float NdotL, float NdotH, float roughness) {
@@ -259,10 +279,8 @@ float directGGXLobe(float NdotV, float NdotL, float NdotH, float roughness) {
 
 // Exact Heitz 2018 VNDF estimator geometric weight: G2(V, L) / G1(V)
 float smithGGX_G2OverG1(float NdotV, float NdotL, float alpha) {
-    float a2 = alpha * alpha;
-    float vTerm = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
-    float lTerm = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-    return saturate((NdotV * NdotL + vTerm) / max(vTerm + lTerm, 1e-5));
+    SmithGGXTerms terms = smithGGXTerms(NdotV, NdotL, alpha);
+    return saturate((NdotV * NdotL + terms.viewTerm) / terms.denominator);
 }
 
 // Analytical GGX split-sum DFG LUT (Lazarov 2013 / Karis):

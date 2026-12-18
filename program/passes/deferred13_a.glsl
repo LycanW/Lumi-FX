@@ -13,14 +13,13 @@ int groundAt(ivec2 cell) {
 float fogRandom(ivec2 cell, int mask) {
     uvec2 p = uvec2(cell & mask);
     uint h = p.x * 0x9e3779b9u ^ p.y * 0x85ebca6bu;
-    h = (h ^ (h >> 16u)) * 0x21f0aaadu;
-    return float(h ^ (h >> 15u)) * (1.0 / 4294967296.0);
+    return float(terrainHashMix(h)) * (1.0 / 4294967296.0);
 }
 
 float fogPatch(vec2 p, int mask) {
     ivec2 i = ivec2(floor(p));
     vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
+    f = cubicNoiseFade(f);
     return mix(mix(fogRandom(i, mask), fogRandom(i + ivec2(1, 0), mask), f.x),
                mix(fogRandom(i + ivec2(0, 1), mask), fogRandom(i + 1, mask), f.x), f.y);
 }

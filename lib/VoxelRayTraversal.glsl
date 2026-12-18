@@ -40,7 +40,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
     #endif
     vec3 invDir = 1.0 / safeDir;
     ivec3 stepPos  = ivec3(greaterThan(safeDir, vec3(0.0)));
-    ivec2 atlasTexSize = max(textureSize(colortex14, 0), ivec2(1));
+    ivec2 atlasTexSize = sceneAtlasSize();
     vec2  invAtlasSize = 1.0 / vec2(atlasTexSize);
 
     float tCur = 0.0;
@@ -174,7 +174,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         vec2 atlasUV = decodeFaceAtlasUV(faceDesc, faceIdx, localHit, invAtlasSize, isTinted, isTranslucent, blockEmit);
                         vec4 tex = textureLod(colortex14, atlasUV, atlasLod);
                         if (tex.a >= 0.1) {
-                            vec3 tintSrgb = isTinted ? unpackTint(sv.tintAndSky) : vec3(1.0);
+                            vec3 tintSrgb = unpackFaceTint(sv.tintAndSky, isTinted);
                             if (passTranslucent && isTranslucent && blockEmit <= 0.0 && tex.a < 0.98) {
                                 throughput *= evalGlassTransmittance(tex.rgb * tintSrgb, tex.a);
                                 #ifdef VOXEL_TRACE_VISIBILITY
@@ -199,7 +199,8 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                 // --- Track 2: Exact Non-Cube Primitives (Lazy Geometry Unpack and Pair Bounds) ---
                 uint primIdx = sv.primHead;
                 #ifdef TRACE_TERRAIN_GROUPS
-                    if (primIdx != PRIM_END && rayMissesVoxelCellBounds(VOXEL_TRACE_CELL_BOUNDS(cell, slot), vOrigin - vec3(vCoord), invDir, bestT)) {
+                    if (primIdx != PRIM_END && rayMissesVoxelBounds(VOXEL_TRACE_CELL_BOUNDS(cell, slot), vec3(0.0),
+                                                                      vOrigin - vec3(vCoord), invDir, bestT, false)) {
                         primIdx = PRIM_END;
                     }
                 #endif
@@ -240,25 +241,15 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                         #endif
                         if (hasPair) {
                             uvec2 group = traversal.zw;
-                            uint link = group.x;
-                            if ((link & 0x80000000u) != 0u) {
-                                uint bounds = group.y;
-                                uvec3 lo = uvec3(bounds, bounds >> 7u, bounds >> 14u) & 127u;
-                                uvec3 hi = uvec3(bounds >> 21u, (bounds >> 28u) | ((link >> 21u) << 4u), link >> 24u) & 127u;
-                                vec3 t0 = ((vec3(vCoord) + vec3(lo) * (1.0 / 31.0) - 2.002) - vOrigin) * invDir;
-                                vec3 t1 = ((vec3(vCoord) + vec3(hi) * (1.0 / 31.0) - 1.998) - vOrigin) * invDir;
-                                #ifdef LUMI_OPAQUE_TERRAIN_TRACE
-                                float enter = max(maxOf(min(t0, t1)), 0.0);
-                                float leave = min(minOf(max(t0, t1)), bestT + 0.002);
-                                if (enter > leave) {
-                                #else
-                                float enter = maxOf(min(t0, t1)), leave = minOf(max(t0, t1));
-                                if (leave < 0.0 || enter > bestT + 0.002 || enter > leave) {
-                                #endif
-                                    primIdx = link & PRIM_END;
-                                    guard += TERRAIN_TRACE_GROUP_SIZE - 1;
-                                    continue;
-                                }
+                            #ifdef LUMI_OPAQUE_TERRAIN_TRACE
+                            const bool clipToSegment = true;
+                            #else
+                            const bool clipToSegment = false;
+                            #endif
+                            if (rayMissesVoxelBounds(group, vec3(vCoord), vOrigin, invDir, bestT, clipToSegment)) {
+                                primIdx = group.x & PRIM_END;
+                                guard += TERRAIN_TRACE_GROUP_SIZE - 1;
+                                continue;
                             }
                         }
 #endif
@@ -299,10 +290,10 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                             if (t >= bestT) continue;
                         #endif
 
+                        uvec4 packedShade = readScenePrimMaterial(curIdx);
+                        uint material = packedShade.w;
+                        bool primWater = scenePrimWater(material);
                         #ifdef LUMI_TRANSLUCENT_VGR_RECORD
-                            uvec4 packedShade = readScenePrimMaterial(curIdx);
-                            uint material = packedShade.w;
-                            bool primWater = ((material >> 29u) & 1u) != 0u;
                             if (passTranslucent && primWater) {
                                 if (t < bestTransT) {
                                     bestTransT = t;
@@ -310,19 +301,12 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                                 }
                                 continue;
                             }
-                            vec2 hitUV = unpackUnorm2x16(packedShade.x) * (1.0 - u - v)
-                                       + unpackUnorm2x16(packedShade.y) * u + unpackUnorm2x16(packedShade.z) * v;
-                            bool primTrans = ((material >> 28u) & 1u) != 0u;
-                            float primEmit = unpackScenePrimEmission(material);
                         #else
-                        vec2 uv0, uv1, uv2;
-                        vec3 tintSrgb;
-                        float primEmit;
-                        bool primTrans, primWater;
-                        uint material = unpackScenePrimShade(curIdx, uv0, uv1, uv2, tintSrgb, primEmit, primTrans, primWater);
-
-                        vec2 hitUV = uv0 * (1.0 - u - v) + uv1 * u + uv2 * v;
+                            vec3 tintSrgb = unpackUnorm4x8(material).rgb;
                         #endif
+                        vec2 hitUV = scenePrimHitUV(packedShade, u, v);
+                        bool primTrans = scenePrimTranslucent(material);
+                        float primEmit = unpackScenePrimEmission(material);
                         vec4 tex;
                         float alphaCutoff = 0.1;
                         #ifdef VOXEL_TRACE_ENTITIES
@@ -359,7 +343,7 @@ VOXEL_TRACE_FUNCTION(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod
                                 // bit 1: cutout/decal overlay (patch has transparent texels) > solid base
                                 // bit 0: tinted dye layer > untinted white base
                                 bool frontFace = det > 0.0;
-                                bool hasCutout = ((material >> 30u) & 1u) != 0u;
+                                bool hasCutout = scenePrimHasCutout(material);
                                 #ifdef LUMI_TRANSLUCENT_VGR_RECORD
                                     bool isTinted = minOf(unpackUnorm4x8(material).rgb) < 0.99;
                                 #else

@@ -2,23 +2,24 @@
 #define LIB_RASTER_LIGHTING_GLSL
 
 #include "/fx/lib/DistantDepth.glsl"
+#include "/fx/lib/GBufferEncoding.glsl"
 
 uniform sampler2D handSkyIrradianceTex;
 
-vec3 diffuseSkyForNormal(vec3 normal, int row) {
+vec4 handSkyForNormal(vec3 normal, int row) {
     vec3 weight = normal * normal;
     ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
-    return weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, row), 0).rgb
-         + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, row), 0).rgb
-         + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, row), 0).rgb;
+    return weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, row), 0)
+         + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, row), 0)
+         + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, row), 0);
+}
+
+vec3 diffuseSkyForNormal(vec3 normal, int row) {
+    return handSkyForNormal(normal, row).rgb;
 }
 
 float skyVisForNormal(vec3 normal) {
-    vec3 weight = normal * normal;
-    ivec3 face = ivec3(0, 2, 4) + ivec3(lessThan(normal, vec3(0.0)));
-    return saturate(weight.x * texelFetch(handSkyIrradianceTex, ivec2(face.x, 0), 0).a
-                  + weight.y * texelFetch(handSkyIrradianceTex, ivec2(face.y, 0), 0).a
-                  + weight.z * texelFetch(handSkyIrradianceTex, ivec2(face.z, 0), 0).a);
+    return saturate(handSkyForNormal(normal, 0).a);
 }
 
 // With vanilla smooth lighting off, a whole block face can have one lightmap
@@ -106,7 +107,7 @@ float rasterGTAO(ivec2 px, ivec2 res, vec3 viewPos, vec3 geoNormal, vec2 jitterN
                 vec3 delta = samplePos - viewPos;
                 float distanceToTap = length(delta);
                 if (distanceToTap >= radius || dot(delta, normal) <= 0.02) continue;
-                if (-samplePos.z < 2.5 && (texelFetch(colortex1, q, 0).g & (1u << 24u)) != 0u) continue;
+                if (-samplePos.z < 2.5 && gBufferIsHand(texelFetch(colortex1, q, 0).g)) continue;
                 float falloff = 1.0 - smoothstep(0.25 * radius, radius, distanceToTap);
                 float sampleCos = clamp(dot(viewer, delta) / distanceToTap, -1.0, 1.0);
                 horizonCos = max(horizonCos, mix(openCos, sampleCos, falloff));

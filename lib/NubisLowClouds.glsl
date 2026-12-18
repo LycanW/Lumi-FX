@@ -125,7 +125,7 @@ float nubisNoise2(int layer, vec2 position, uint seed) {
     vec2 p = nubisLocalGrid(layer, position);
     ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 u = cubicNoiseFade(f);
     float a = mix(nubisLattice(ivec3(cell.x, 0, cell.y), seed),
                   nubisLattice(ivec3(cell.x + 1, 0, cell.y), seed), u.x);
     float b = mix(nubisLattice(ivec3(cell.x, 0, cell.y + 1), seed),
@@ -139,7 +139,7 @@ float nubisNoise3(int layer, vec2 position, float latticeY, uint seed) {
     ivec3 cell = ivec3(floor(p));
     cell.xz += nubisOrigin[layer].cell;
     vec3 f = fract(p);
-    vec3 u = f * f * (3.0 - 2.0 * f);
+    vec3 u = cubicNoiseFade(f);
     float a = mix(nubisLattice(cell, seed), nubisLattice(cell + ivec3(1, 0, 0), seed), u.x);
     float b = mix(nubisLattice(cell + ivec3(0, 1, 0), seed), nubisLattice(cell + ivec3(1, 1, 0), seed), u.x);
     float c = mix(nubisLattice(cell + ivec3(0, 0, 1), seed), nubisLattice(cell + ivec3(1, 0, 1), seed), u.x);
@@ -157,10 +157,15 @@ float nubisGradient2(ivec2 cell, vec2 delta, uint seed) {
     return dot(vec2(signX, signZ), delta) * 0.7071067812;
 }
 
-float nubisPerlin2(int layer, vec2 position, vec2 warp, uint seed) {
+vec2 nubisNoiseCell(int layer, vec2 position, vec2 warp, out ivec2 cell) {
     vec2 p = nubisLocalGrid(layer, position) + warp;
-    ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
-    vec2 f = fract(p);
+    cell = nubisOrigin[layer].cell + ivec2(floor(p));
+    return fract(p);
+}
+
+float nubisPerlin2(int layer, vec2 position, vec2 warp, uint seed) {
+    ivec2 cell;
+    vec2 f = nubisNoiseCell(layer, position, warp, cell);
     vec2 t = f * f * f * (f * (6.0 * f - 15.0) + 10.0);
     float a = mix(nubisGradient2(cell, f, seed),
                   nubisGradient2(cell + ivec2(1, 0), f - vec2(1, 0), seed), t.x);
@@ -170,9 +175,8 @@ float nubisPerlin2(int layer, vec2 position, vec2 warp, uint seed) {
 }
 
 float nubisWorleyDistance2(int layer, vec2 position, vec2 warp, uint seed) {
-    vec2 p = nubisLocalGrid(layer, position) + warp;
-    ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
-    vec2 f = fract(p);
+    ivec2 cell;
+    vec2 f = nubisNoiseCell(layer, position, warp, cell);
     float nearest = 1.0;
     for (int z = -1; z <= 1; ++z) {
         for (int x = -1; x <= 1; ++x) {
@@ -335,9 +339,13 @@ float nubisViewPhase(vec3 ray, vec3 lightDir) {
     return mix(nubisPhase(cosine, -0.22), nubisPhase(cosine, 0.62), 0.74);
 }
 
+vec3 nubisScatteringLobes(float depth) {
+    return vec3(exp(-depth), 0.09 * exp(-0.24 * depth), mix(0.38, 1.05, exp(-0.32 * depth)));
+}
+
 vec2 nubisScattering(float phase, float depth) {
-    return vec2(phase * exp(-depth) + 0.09 * exp(-0.24 * depth),
-                mix(0.38, 1.05, exp(-0.32 * depth)));
+    vec3 lobes = nubisScatteringLobes(depth);
+    return vec2(phase * lobes.x + lobes.y, lobes.z);
 }
 
 vec4 nubisRadiance(vec3 origin, vec3 ray, float meanDistance, float transmittance, vec2 scatter) {
