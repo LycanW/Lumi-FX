@@ -93,7 +93,7 @@ void applyVolumetricFog(inout vec3 color, vec3 rayDir, float startDist, float en
     bool hasDirect = maxOf(directCol) > 1e-5;
 
     float eyeSky = smoothedEyeLightmap().y;
-    float eyeSkySmooth = eyeSky * eyeSky * (3.0 - 2.0 * eyeSky);
+    float eyeSkySmooth = smoothstep(0.0, 1.0, eyeSky);
 
     // Natural diurnal aerosol rhythm: peaks from pre-dawn through early morning (~04:00-07:00),
     // clears to crisp dry air through afternoon (~12:00-15:00), adds a lighter evening haze at

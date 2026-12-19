@@ -34,7 +34,7 @@ float waterNoise(vec2 p) {
     vec2 lo = vec2(cell & (WATER_NOISE_CELLS - 1));
     vec2 hi = vec2((cell + 1) & (WATER_NOISE_CELLS - 1));
     vec2 f = fract(p);
-    vec2 u = quinticNoiseFade(f);
+    vec2 u = quinticFade(f);
     float a = waterHash12(lo);
     float b = waterHash12(vec2(hi.x, lo.y));
     float c = waterHash12(vec2(lo.x, hi.y));

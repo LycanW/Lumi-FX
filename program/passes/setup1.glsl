@@ -41,7 +41,7 @@ float tileValueNoise2D(vec2 uv, int pxPeriod, int pyPeriod, uint seed) {
     ivec2 i0;
     vec2 f = cloudNoiseCell(uv, pxPeriod, pyPeriod, i0);
     // C2-continuous quintic interpolation
-    vec2 u = quinticNoiseFade(f);
+    vec2 u = quinticFade(f);
 
     ivec2 c00 = ivec2(wrapCloudCell(i0.x, pxPeriod), wrapCloudCell(i0.y, pyPeriod));
     ivec2 c10 = ivec2(wrapCloudCell(i0.x + 1, pxPeriod), c00.y);

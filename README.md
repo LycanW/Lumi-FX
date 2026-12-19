@@ -7,6 +7,18 @@ Shared shader core for [**Lumithos**](https://github.com/LycanW/Lumithos-shader)
 - [**Luminuet**](https://github.com/LycanW/Luminuet-shader) — high-frame-rate raster + Voxel Global Reflections (VGR) shader pack.
 - [**Lumi-FX**](https://github.com/LycanW/Lumi-FX) — shared voxel scene capture, atmosphere, volumetric clouds, water optics, LabPBR materials, FSR 3.1 TAAU, and camera pipeline.
 
+## Standalone math
+
+Include `/fx/lib/Math.glsl` for scalar and vector helpers, interpolation, bilinear weights, and orthonormal bases. It depends only on GLSL built-ins. Keep all inputs explicit so the same file works outside Iris.
+
+- `saturate` clamps a float or floating-point vector to [0, 1]. `minOf` and `maxOf` reduce a `vec2`, `vec3`, or `vec4` to a scalar.
+- `inverseLerp(a, b, x)` returns the fraction along an interval. `remap(vec2(a, b), vec2(c, d), x)` maps that fraction into another interval. Both allow reversed ranges and extrapolation. The source endpoints must differ.
+- `rotate2D(v, angle)` takes radians. A positive quarter turn maps +X to +Y.
+- Use GLSL `smoothstep(0.0, 1.0, f)` for a clamped cubic fade. `quinticFade(f)` evaluates the fifth-degree polynomial on a fractional `vec2` without clamping.
+- Use `bilinearWeights(f)` for all four corners, `bilinearTapWeight(f, corner)` for one corner, or `bilinearAxisWeights(f, corner)` for the two factors. Callers apply their own edge fade.
+
+`/fx/lib/Bilinear.glsl` supplies `bilinearCorner(i)` in weight order, texture reads and atlas bounds. `/fx/lib/Common.glsl` supplies `luma(rgb)` with Rec. 709 weights. Both files include the math helpers.
+
 ## Mounting & Host Contract
 Mount this repository as a Git submodule at `shaders/fx/` in a host shader pack:
 

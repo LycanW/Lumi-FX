@@ -125,7 +125,7 @@ float nubisNoise2(int layer, vec2 position, uint seed) {
     vec2 p = nubisLocalGrid(layer, position);
     ivec2 cell = nubisOrigin[layer].cell + ivec2(floor(p));
     vec2 f = fract(p);
-    vec2 u = cubicNoiseFade(f);
+    vec2 u = smoothstep(0.0, 1.0, f);
     float a = mix(nubisLattice(ivec3(cell.x, 0, cell.y), seed),
                   nubisLattice(ivec3(cell.x + 1, 0, cell.y), seed), u.x);
     float b = mix(nubisLattice(ivec3(cell.x, 0, cell.y + 1), seed),
@@ -139,7 +139,7 @@ float nubisNoise3(int layer, vec2 position, float latticeY, uint seed) {
     ivec3 cell = ivec3(floor(p));
     cell.xz += nubisOrigin[layer].cell;
     vec3 f = fract(p);
-    vec3 u = cubicNoiseFade(f);
+    vec3 u = smoothstep(0.0, 1.0, f);
     float a = mix(nubisLattice(cell, seed), nubisLattice(cell + ivec3(1, 0, 0), seed), u.x);
     float b = mix(nubisLattice(cell + ivec3(0, 1, 0), seed), nubisLattice(cell + ivec3(1, 1, 0), seed), u.x);
     float c = mix(nubisLattice(cell + ivec3(0, 0, 1), seed), nubisLattice(cell + ivec3(1, 0, 1), seed), u.x);
@@ -166,7 +166,7 @@ vec2 nubisNoiseCell(int layer, vec2 position, vec2 warp, out ivec2 cell) {
 float nubisPerlin2(int layer, vec2 position, vec2 warp, uint seed) {
     ivec2 cell;
     vec2 f = nubisNoiseCell(layer, position, warp, cell);
-    vec2 t = f * f * f * (f * (6.0 * f - 15.0) + 10.0);
+    vec2 t = quinticFade(f);
     float a = mix(nubisGradient2(cell, f, seed),
                   nubisGradient2(cell + ivec2(1, 0), f - vec2(1, 0), seed), t.x);
     float b = mix(nubisGradient2(cell + ivec2(0, 1), f - vec2(0, 1), seed),
@@ -202,7 +202,7 @@ float nubisCloudFootprint(vec2 p, uint seed) {
 
     float distance = nubisWorleyDistance2(nubisFootprintCellsGrid, p, vec2(0.91, 1.06) * warp, seed + 431u);
     float threshold = 0.55 * smoothstep(0.14, 0.78, distance);
-    float remapped = saturate((perlin - threshold) / (1.0 - threshold));
+    float remapped = saturate(inverseLerp(threshold, 1.0, perlin));
     return mix(connected, smoothstep(0.08, 0.70, remapped), nubisCloudBreakup);
 }
 
@@ -271,7 +271,7 @@ float nubisDensity(vec3 position) {
     float detail = 0.66 * nubisNoise3(nubisErosionMainGrid, sheared, y / nubisDetailScale, nubisSeed + 791u)
                  + 0.34 * nubisNoise3(nubisErosionFineGrid, sheared, y / (nubisDetailScale * (70.0 / 155.0)), nubisSeed + 857u);
     float erosion = nubisErosionStrength * detail * (1.0 - shape);
-    return saturate((shape - erosion) / (1.0 - erosion));
+    return saturate(inverseLerp(erosion, 1.0, shape));
 }
 
 float nubisDistanceFade(float distance) {
@@ -438,7 +438,7 @@ float evalCloudShadow(vec3 worldPos, vec3 lightDir) {
     vec2 groundXZ = p.xz - lightDir.xz * (p.y / lightDir.y);
     vec2 uv = groundXZ / nubisShadowExtent + 0.5;
     vec2 edgeDistance = abs(uv - 0.5);
-    float edge = 1.0 - smoothstep(0.43, 0.50, max(edgeDistance.x, edgeDistance.y));
+    float edge = 1.0 - smoothstep(0.43, 0.50, maxOf(edgeDistance));
     if (edge <= 0.0) return 1.0;
     return mix(1.0, textureLod(colortex12, uv, 0.0).r, edge);
     #else

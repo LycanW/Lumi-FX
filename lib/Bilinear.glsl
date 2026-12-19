@@ -1,20 +1,11 @@
 #ifndef LIB_BILINEAR_GLSL
 #define LIB_BILINEAR_GLSL
 
-// Corner order: (0,0), (1,0), (0,1), (1,1).
+#include "/fx/lib/Math.glsl"
+
+// Match bilinearWeights component order, with x varying fastest.
 ivec2 bilinearCorner(int index) {
     return ivec2(index & 1, index >> 1);
-}
-
-// Sparse filters evaluate only accepted corners. Keep the fade before the y weight.
-float bilinearTapWeight(vec2 f, ivec2 corner, float fade) {
-    vec2 axis = mix(1.0 - f, f, vec2(corner));
-    return fade * axis.x * axis.y;
-}
-
-vec4 bilinearWeights(vec2 f) {
-    return vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
-                (1.0 - f.x) * f.y, f.x * f.y);
 }
 
 // Clamp in tile space before adding the atlas offset.

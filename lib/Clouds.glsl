@@ -62,7 +62,7 @@ float sampleQuinticOccupancy(vec2 cellPos) {
     vec2 i = floor(cellPos);
     vec2 f = fract(cellPos);
     vec2 s = clamp((f - 0.5) * CLOUD_FILTER_GAIN + 0.5, 0.0, 1.0);
-    vec2 q = quinticNoiseFade(s);
+    vec2 q = quinticFade(s);
     vec2 masks = textureLod(colortex11, cloudCellToAtlasUV(i + q), 0.0).rg;
     return mix(masks.r, masks.g, rainStrength);
 }

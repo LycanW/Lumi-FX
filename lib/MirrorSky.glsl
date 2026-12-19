@@ -51,13 +51,15 @@ vec3 lookupReflectionSky(vec3 dir, bool useMirrorCache, bool reuseScreen) {
                 ivec2 p = ivec2(floor(pos));
                 if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
                     vec2 edge = min(pos, res - 1.0 - pos);
-                    float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
+                    float edgeFade = smoothstep(0.0, 4.0, minOf(edge));
                     vec2 f = fract(pos);
                     for (int i = 0; i < 4; ++i) {
                         ivec2 corner = bilinearCorner(i);
                         ivec2 q = p + corner;
                         if (texelFetch(prevGuideTex, q + prevGuideOffset(frameCounter), 0).w != 0.0) continue;
-                        float weight = bilinearTapWeight(f, corner, edgeFade);
+                        vec2 axis = bilinearAxisWeights(f, corner);
+                        // Keep the original rounding at the coverage threshold below.
+                        float weight = edgeFade * axis.x * axis.y;
                         screenSky += weight * texelFetch(colortex5, q, 0).rgb;
                         coverage += weight;
                     }

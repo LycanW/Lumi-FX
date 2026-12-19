@@ -1,5 +1,5 @@
 #define WRITE_WATER_BEAMS
-#include "/fx/lib/Bilinear.glsl"
+#include "/fx/lib/Math.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/Water.glsl"
 

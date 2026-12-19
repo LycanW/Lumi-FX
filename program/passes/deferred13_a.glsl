@@ -19,7 +19,7 @@ float fogRandom(ivec2 cell, int mask) {
 float fogPatch(vec2 p, int mask) {
     ivec2 i = ivec2(floor(p));
     vec2 f = fract(p);
-    f = cubicNoiseFade(f);
+    f = smoothstep(0.0, 1.0, f);
     return mix(mix(fogRandom(i, mask), fogRandom(i + ivec2(1, 0), mask), f.x),
                mix(fogRandom(i + ivec2(0, 1), mask), fogRandom(i + 1, mask), f.x), f.y);
 }

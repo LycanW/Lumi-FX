@@ -19,7 +19,7 @@ vec3 filteredOpaqueSurface(ivec2 px, vec2 pixelPos, vec4 hitGuide, float toleran
         if (!screenDepthMatches(other.w, abs(other.w - hitGuide.w), tolerance)) continue;
         if (!screenNormalMatches(dot(hitNormal, unpackNormal16(uint(other.x))), 0.9)) continue;
         if (limitEmission && texelFetch(colortex5, q, 0).a > 0.0) continue;
-        color += bilinearTapWeight(f, corner, 1.0) * (opaqueRadianceTexel(q) - center);
+        color += bilinearTapWeight(f, corner) * (opaqueRadianceTexel(q) - center);
     }
     return max(color, vec3(0.0));
 }
@@ -36,7 +36,7 @@ float sampleScreenReflection(ScreenReflectionHit hit, vec3 viewPos, vec3 viewR, 
     vec3 point = viewPos + viewR * hit.distance;
     vec2 uv = viewToScreen(point).xy;
     vec2 edge = min(uv, 1.0 - uv);
-    float confidence = smoothstep(0.0, 0.025, min(edge.x, edge.y)) *
+    float confidence = smoothstep(0.0, 0.025, minOf(edge)) *
                        (1.0 - smoothstep(0.65, 1.0, hit.error));
     if (voxelFallback) {
         // Retain sharp voxel lighting where an oblique raster sample would stretch.

@@ -124,8 +124,8 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
     vec2 invStep = (2.0 * forward - 1.0) / max(abs(stepPx), vec2(1e-12));
     vec2 entry = (mix(res, vec2(0.0), forward) - start) * invStep;
     vec2 exit = (forward * res - start) * invStep;
-    float t = max(0.0, max(entry.x, entry.y));
-    float limit = min(span, min(exit.x, exit.y));
+    float t = max(0.0, maxOf(entry));
+    float limit = min(span, minOf(exit));
     float invZ0 = 1.0 / -viewPos.z;
     float invZ1 = 1.0 / -endView.z;
     float invZSlope = (invZ1 - invZ0) / span;
@@ -239,7 +239,7 @@ ScreenReflectionHit traceScreenReflection(vec3 viewPos, vec3 viewDir, vec3 world
         ivec2 cell = (px >> level) << level;
         vec2 boundary = vec2(cell) + forward * float(1 << level);
         vec2 crossing = (boundary - start) * invStep;
-        float nextT = min(limit, min(crossing.x, crossing.y));
+        float nextT = min(limit, minOf(crossing));
         float lo = max(0.0, t - 1.0);
         float hi = min(limit, nextT + 1.0);
         float invLo = invZ0 + invZSlope * lo;

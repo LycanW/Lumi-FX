@@ -318,7 +318,7 @@ vec3 atmoHash33(vec3 p) {
 float atmoValueNoise3D(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
-    vec3 u = cubicNoiseFade(f);
+    vec3 u = smoothstep(0.0, 1.0, f);
     float sum = 0.0;
     for (int k = min(frameCounter, 0); k < 8; ++k) {
         vec3 d = vec3(float(k & 1), float((k >> 1) & 1), float(k >> 2));

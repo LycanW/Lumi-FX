@@ -1,30 +1,17 @@
 #ifndef LIB_COMMON_GLSL
 #define LIB_COMMON_GLSL
 
-#define PI      3.14159265359
-#define TWO_PI  6.28318530718
-#define HALF_PI 1.57079632679
-#define INV_PI  0.31830988618
-
-float rcp(float x) { return 1.0 / x; }
-float saturate(float x) { return clamp(x, 0.0, 1.0); }
-vec2  saturate(vec2 x)  { return clamp(x, 0.0, 1.0); }
-vec3  saturate(vec3 x)  { return clamp(x, 0.0, 1.0); }
-float maxOf(vec3 v)     { return max(v.x, max(v.y, v.z)); }
-float minOf(vec3 v)     { return min(v.x, min(v.y, v.z)); }
-float luma(vec3 c)      { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+#include "/fx/lib/Math.glsl"
 
 vec3 surfaceToEye(vec3 eyeToSurface, out float eyeDistance) {
     eyeDistance = length(eyeToSurface);
     return -eyeToSurface / max(eyeDistance, 1e-4);
 }
 
-vec2 cubicNoiseFade(vec2 f) { return f * f * (3.0 - 2.0 * f); }
-vec3 cubicNoiseFade(vec3 f) { return f * f * (3.0 - 2.0 * f); }
-vec2 quinticNoiseFade(vec2 f) { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }
-
 float decodeLightmapChannel(float value) { return saturate((value - 8.0) / 232.0); }
 
+// Rec. 709 channel weights, shared by metering and material filters.
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
 
@@ -131,16 +118,6 @@ vec3 stbn3D(ivec3 cell, uint seq, uint salt) {
     vec3 bn  = (vec3(float(idx), float(sy), float(sz)) + 0.5) * (1.0 / 64.0);
     float t  = float(seq & 2047u) + float(salt) * 13.0;
     return fract(bn + vec3(0.8191725134, 0.6710436067, 0.5497004779) * t);
-}
-
-// ---- Orthonormal Basis (Duff et al. 2017) ----
-mat3 buildTBN(vec3 n) {
-    float s = n.z >= 0.0 ? 1.0 : -1.0;
-    float a = -1.0 / (s + n.z);
-    float b = n.x * n.y * a;
-    vec3 t = vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
-    vec3 bi = vec3(b, s + n.y * n.y * a, -n.y);
-    return mat3(t, bi, n);
 }
 
 // ---- Octahedral Normal Encoding ----
