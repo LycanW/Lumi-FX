@@ -19,12 +19,11 @@ Include `/fx/lib/Math.glsl` for scalar and vector helpers, interpolation, biline
 
 `/fx/lib/Bilinear.glsl` supplies `bilinearCorner(i)` in weight order, texture reads and atlas bounds. `/fx/lib/Common.glsl` supplies `luma(rgb)` with Rec. 709 weights. Both files include the math helpers.
 
-## Mounting & Host Contract
-Mount this repository as a Git submodule at `shaders/fx/` in a host shader pack:
+## Integration
 
-```bash
-git submodule add https://github.com/LycanW/Lumi-FX.git shaders/fx
-```
+Lumithos and Luminuet each track a copy of the FX source in `shaders/fx/`. Each pack can use its own revision. A regular clone or an extracted source ZIP includes the matching files.
+
+To integrate FX in another pack, copy `lib/`, `program/`, `textures/`, `.gitattributes` and `LICENSE` into `shaders/fx/`. Preserve the directory structure so shader includes and texture paths resolve.
 
 The host shader pack must provide:
 - `/lib/Config.glsl` — feature flags, buffer format directives, and tuning constants
